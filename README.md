@@ -84,7 +84,7 @@ Raspberry Pi 400 (enclosure node)        Mosquitto broker          VivariumIQ AP
 4. **Summarize** - a scheduled job aggregates raw readings into hourly summaries, and the API rolls those up into daily figures on request.
 5. **Serve** - the REST API and web dashboard expose live status, historical trends, diagnostics and alerts.
 
-> The MQTT topic prefix and several internal identifiers still use the original `vivariumiq` name for compatibility with nodes already deployed. The product and database are VivariumIQ.
+> The MQTT topic prefix and several internal identifiers still use the original `VivariumIQ` name for compatibility with nodes already deployed. The product and database are VivariumIQ.
 
 ---
 
