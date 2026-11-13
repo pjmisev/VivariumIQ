@@ -42,6 +42,9 @@ htmlcov/
 .DS_Store
 Thumbs.db
 
+# node repo zip
+vivariumiq-node-main.zip
+
 # Kilo
 .kilo/
 
