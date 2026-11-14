@@ -13,7 +13,7 @@ requires-python = ">=3.14"
 dependencies = [
     "pymysql>=1.2.3",
     "fastapi[standard]>=0.141.1",
-    "sqlalchemy>=2.1.2",
+    "sqlalchemy[asyncio]>=2.1.2",
     "pydantic[email]>=2.14.1",
     "bcrypt>=5.0.0",
     "pyjwt>=2.15.1",
