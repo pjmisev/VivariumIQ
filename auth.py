@@ -7,7 +7,7 @@ import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy import select
-from sqlalchemy.orm import Session
+from sqlalchemy.ext.asyncio import AsyncSession
 
 import models
 from database import get_db
@@ -55,9 +55,9 @@ def is_demo_token(token: str | None) -> bool:
     return payload.get("demo") is True
 
 
-def get_current_user(
+async def get_current_user(
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
-    db: Annotated[Session, Depends(get_db)],
+    db: Annotated[AsyncSession, Depends(get_db)],
 ) -> models.User:
     credentials_error = HTTPException(
         status_code=status.HTTP_401_UNAUTHORIZED,
@@ -71,13 +71,14 @@ def get_current_user(
         user_id = int(payload["sub"])
     except (jwt.InvalidTokenError, KeyError, ValueError):
         raise credentials_error
-    user = db.execute(select(models.User).where(models.User.user_id == user_id)).scalars().first()
+    result = await db.execute(select(models.User).where(models.User.user_id == user_id))
+    user = result.scalars().first()
     if not user:
         raise credentials_error
     return user
 
 
-def require_self(
+async def require_self(
     user_id: int,
     current_user: Annotated[models.User, Depends(get_current_user)],
 ) -> models.User:
