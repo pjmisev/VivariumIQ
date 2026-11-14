@@ -32,7 +32,7 @@ services:
     restart: unless-stopped
     environment:
       FORWARDED_ALLOW_IPS: "*"
-      DATABASE_URL: mysql+pymysql://vivariumiq:${MARIADB_PASSWORD:-vivariumiq}@db:3306/vivariumiq_db
+      DATABASE_URL: mysql+asyncmy://vivariumiq:${MARIADB_PASSWORD:-vivariumiq}@db:3306/vivariumiq_db
       SECRET_KEY: ${SECRET_KEY:-dev-secret-change-me}
       DEMO_MODE_KEY: ${DEMO_MODE_KEY:-}
       MQTT_BROKER: mqtt
