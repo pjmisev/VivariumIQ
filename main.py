@@ -10,12 +10,13 @@ from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select, func
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import selectinload
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import models
-from database import Base, engine, get_db
-from auth import create_access_token, create_demo_token, is_demo_token, get_current_user, hash_password, require_self, verify_password, DEMO_COOKIE_NAME, DEMO_TOKEN_EXPIRE_HOURS
+from database import Base, engine
+from auth import create_access_token, create_demo_token, is_demo_token, hash_password, require_self, verify_password, DEMO_COOKIE_NAME, DEMO_TOKEN_EXPIRE_HOURS
+from deps import CurrentUserDep, SessionDep
 from mqtt_listener import start_mqtt_listener, stop_mqtt_listener
 from species_presets import PRESETS_BY_KEY, SPECIES_PRESETS, get_preset_groups
 from schemas import AlertCreate, AlertResponse, AlertUpdate, DiagnosticCreate, DiagnosticResponse, DiagnosticUpdate, DailySummaryResponse, HourlySummaryResponse,NodeCreate, NodeDiagnosticCreate, NodeReadingCreate, NodeResponse, NodeTargetsInput, NodeTargetsResponse, NodeUpdate, ReadingCreate, ReadingResponse, ReadingUpdate, SpeciesPresetResponse, TokenResponse, UserCreate, UserLogin, UserResponse, UserUpdate
@@ -41,11 +42,12 @@ def _resolve_target_values(payload: NodeTargetsInput, existing: models.NodeTarge
     values["preset_key"] = payload.preset_key
     return values
 
-Base.metadata.create_all(bind=engine)
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     # the mqtt listener runs in its own thread so the api can keep serving requests
+    async with engine.begin() as connection:
+        await connection.run_sync(Base.metadata.create_all)
     start_mqtt_listener()
     yield
     stop_mqtt_listener()
@@ -171,13 +173,13 @@ def health():
 
 
 @app.get("/api/nodes", response_model=list[NodeResponse])
-def get_nodes(db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node))
+async def get_nodes(db: SessionDep):
+    result = await db.execute(select(models.Node).options(selectinload(models.Node.targets)))
     return result.scalars().all()
 
 
 @app.post("/api/node", response_model=NodeResponse, status_code=status.HTTP_201_CREATED)
-def create_node(node: NodeCreate, current_user: Annotated[models.User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
+async def create_node(node: NodeCreate, current_user: CurrentUserDep, db: SessionDep):
     new_node = models.Node(
         user_id=current_user.user_id,
         node_name=node.node_name,
@@ -186,28 +188,40 @@ def create_node(node: NodeCreate, current_user: Annotated[models.User, Depends(g
         location_name=node.location_name,
     )
     db.add(new_node)
-    db.flush()
+    await db.flush()
     if node.targets is not None:
         db.add(models.NodeTarget(
             node_id=new_node.node_id,
             **_resolve_target_values(node.targets),
         ))
-    db.commit()
-    db.refresh(new_node)
-    return new_node
+    await db.commit()
+    result = await db.execute(
+        select(models.Node)
+        .where(models.Node.node_id == new_node.node_id)
+        .options(selectinload(models.Node.targets))
+    )
+    return result.scalars().first()
 
 
 @app.get("/api/node/{node_id}", response_model=NodeResponse)
-def get_node(node_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def get_node(node_id: int, db: SessionDep):
+    result = await db.execute(
+        select(models.Node)
+        .where(models.Node.node_id == node_id)
+        .options(selectinload(models.Node.targets))
+    )
     node = result.scalars().first()
     if node:
         return node
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
 
 @app.patch("/api/node/{node_id}", response_model=NodeResponse)
-def update_node(node_id: int,node: NodeUpdate,current_user: Annotated[models.User, Depends(get_current_user)],db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def update_node(node_id: int,node: NodeUpdate,current_user: CurrentUserDep,db: SessionDep):
+    result = await db.execute(
+        select(models.Node)
+        .where(models.Node.node_id == node_id)
+        .options(selectinload(models.Node.targets))
+    )
     existing_node = result.scalars().first()
     if not existing_node:
         raise HTTPException(status_code=404,detail="Node not found")
@@ -216,31 +230,39 @@ def update_node(node_id: int,node: NodeUpdate,current_user: Annotated[models.Use
     update_data = node.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(existing_node, field, value)
-    db.commit()
-    db.refresh(existing_node)
+    await db.commit()
+    await db.refresh(existing_node)
     return existing_node
 
 @app.delete("/api/node/{node_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_node(node_id: int, current_user: Annotated[models.User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def delete_node(node_id: int, current_user: CurrentUserDep, db: SessionDep):
+    result = await db.execute(
+        select(models.Node)
+        .where(models.Node.node_id == node_id)
+        .options(selectinload(models.Node.targets))
+    )
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
     if node.user_id != current_user.user_id:
         raise HTTPException(status_code=403, detail="Not allowed to modify this node")
     if node.targets is not None:
-        db.delete(node.targets)
-        db.flush()
-    db.delete(node)
-    db.commit()
+        await db.delete(node.targets)
+        await db.flush()
+    await db.delete(node)
+    await db.commit()
 
 @app.get("/api/species-presets", response_model=list[SpeciesPresetResponse])
 def get_species_presets():
     return SPECIES_PRESETS
 
 @app.get("/api/node/{node_id}/targets", response_model=NodeTargetsResponse)
-def get_node_targets(node_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def get_node_targets(node_id: int, db: SessionDep):
+    result = await db.execute(
+        select(models.Node)
+        .where(models.Node.node_id == node_id)
+        .options(selectinload(models.Node.targets))
+    )
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
@@ -249,8 +271,12 @@ def get_node_targets(node_id: int, db: Annotated[Session, Depends(get_db)]):
     return node.targets
 
 @app.put("/api/node/{node_id}/targets", response_model=NodeTargetsResponse)
-def set_node_targets(node_id: int, targets: NodeTargetsInput, current_user: Annotated[models.User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def set_node_targets(node_id: int, targets: NodeTargetsInput, current_user: CurrentUserDep, db: SessionDep):
+    result = await db.execute(
+        select(models.Node)
+        .where(models.Node.node_id == node_id)
+        .options(selectinload(models.Node.targets))
+    )
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
@@ -262,63 +288,67 @@ def set_node_targets(node_id: int, targets: NodeTargetsInput, current_user: Anno
     else:
         for field, value in values.items():
             setattr(node.targets, field, value)
-    db.commit()
-    db.refresh(node.targets)
+    await db.commit()
+    await db.refresh(node.targets)
     return node.targets
 
 @app.delete("/api/node/{node_id}/targets", status_code=status.HTTP_204_NO_CONTENT)
-def delete_node_targets(node_id: int, current_user: Annotated[models.User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def delete_node_targets(node_id: int, current_user: CurrentUserDep, db: SessionDep):
+    result = await db.execute(
+        select(models.Node)
+        .where(models.Node.node_id == node_id)
+        .options(selectinload(models.Node.targets))
+    )
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
     if node.user_id != current_user.user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to modify this node")
     if node.targets is not None:
-        db.delete(node.targets)
-        db.commit()
+        await db.delete(node.targets)
+        await db.commit()
 
 @app.post("/api/user", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-def create_user(user: UserCreate, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.User).where(models.User.username == user.username))
+async def create_user(user: UserCreate, db: SessionDep):
+    result = await db.execute(select(models.User).where(models.User.username == user.username))
     if result.scalars().first():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already exists")
-    result = db.execute(select(models.User).where(models.User.email == user.email))
+    result = await db.execute(select(models.User).where(models.User.email == user.email))
     if result.scalars().first():
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already exists")
     new_user = models.User(username=user.username, email=user.email, password_hash=hash_password(user.password))
     db.add(new_user)
-    db.commit()
-    db.refresh(new_user)
+    await db.commit()
+    await db.refresh(new_user)
     return new_user
 
 @app.get("/api/users", response_model=list[UserResponse])
-def get_users(db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.User))
+async def get_users(db: SessionDep):
+    result = await db.execute(select(models.User))
     return result.scalars().all()
 
 @app.get("/api/user/{user_id}", response_model=UserResponse)
-def get_user(user_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.User).where(models.User.user_id == user_id))
+async def get_user(user_id: int, db: SessionDep):
+    result = await db.execute(select(models.User).where(models.User.user_id == user_id))
     user = result.scalars().first()
     if user:
         return user
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
 
 @app.patch("/api/user/{user_id}", response_model=UserResponse)
-def update_user(user_id: int,user: UserUpdate,current_user: Annotated[models.User, Depends(require_self)],db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.User).where(models.User.user_id == user_id))
+async def update_user(user_id: int,user: UserUpdate,current_user: Annotated[models.User, Depends(require_self)],db: SessionDep):
+    result = await db.execute(select(models.User).where(models.User.user_id == user_id))
     existing_user = result.scalars().first()
     if not existing_user:
         raise HTTPException(status_code=404,detail="User not found")
     if user.username is not None and user.username != existing_user.username:
-        result = db.execute(
+        result = await db.execute(
             select(models.User).where(models.User.username == user.username)
         )
         if result.scalars().first():
             raise HTTPException(status_code=400, detail="Username already exists")
     if user.email is not None and user.email != existing_user.email:
-        result = db.execute(
+        result = await db.execute(
             select(models.User).where(models.User.email == user.email)
         )
         if result.scalars().first():
@@ -326,29 +356,29 @@ def update_user(user_id: int,user: UserUpdate,current_user: Annotated[models.Use
     update_data = user.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(existing_user, field, value)
-    db.commit()
-    db.refresh(existing_user)
+    await db.commit()
+    await db.refresh(existing_user)
     return existing_user
 
 @app.delete("/api/user/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_user(user_id: int, current_user: Annotated[models.User, Depends(require_self)], db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.User).where(models.User.user_id == user_id))
+async def delete_user(user_id: int, current_user: Annotated[models.User, Depends(require_self)], db: SessionDep):
+    result = await db.execute(select(models.User).where(models.User.user_id == user_id))
     user = result.scalars().first()
     if not user:
         raise HTTPException(status_code=404, detail="User not found")
-    db.delete(user)
-    db.commit()
+    await db.delete(user)
+    await db.commit()
 
 @app.post("/api/auth/login", response_model=TokenResponse)
-def login(credentials: UserLogin, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.User).where(models.User.email == credentials.email))
+async def login(credentials: UserLogin, db: SessionDep):
+    result = await db.execute(select(models.User).where(models.User.email == credentials.email))
     user = result.scalars().first()
     if not user or not verify_password(credentials.password, user.password_hash):
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
     return TokenResponse(access_token=create_access_token(user.user_id))
 
 @app.get("/api/auth/me", response_model=UserResponse)
-def get_me(current_user: Annotated[models.User, Depends(get_current_user)]):
+async def get_me(current_user: CurrentUserDep):
     return current_user
 
 @app.exception_handler(StarletteHTTPException)
@@ -383,8 +413,8 @@ def validation_exception_handler(request: Request, exception: RequestValidationE
     )
 
 @app.get("/api/diagnostics", response_model=list[DiagnosticResponse])
-def get_diagnostics(
-    db: Annotated[Session, Depends(get_db)],
+async def get_diagnostics(
+    db: SessionDep,
     node_id: int | None = None,
     user_id: int | None = None,
     limit: int | None = Query(default=None, ge=1, le=5000),
@@ -402,12 +432,12 @@ def get_diagnostics(
     )
     if limit is not None:
         query = query.limit(limit)
-    result = db.execute(query)
+    result = await db.execute(query)
     return result.scalars().all()
 
 @app.post("/api/diagnostics", response_model=DiagnosticResponse, status_code=status.HTTP_201_CREATED)
-def create_diagnostic(diagnostic: DiagnosticCreate, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == diagnostic.node_id))
+async def create_diagnostic(diagnostic: DiagnosticCreate, db: SessionDep):
+    result = await db.execute(select(models.Node).where(models.Node.node_id == diagnostic.node_id))
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
@@ -421,42 +451,42 @@ def create_diagnostic(diagnostic: DiagnosticCreate, db: Annotated[Session, Depen
         gps_status=diagnostic.gps_status,
     )
     db.add(new_diagnostic)
-    db.commit()
-    db.refresh(new_diagnostic)
+    await db.commit()
+    await db.refresh(new_diagnostic)
     return new_diagnostic
 
 @app.get("/api/diagnostics/{diagnostic_id}", response_model=DiagnosticResponse)
-def get_diagnostic(diagnostic_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.NodeDiagnostic).where(models.NodeDiagnostic.diagnostic_id == diagnostic_id))
+async def get_diagnostic(diagnostic_id: int, db: SessionDep):
+    result = await db.execute(select(models.NodeDiagnostic).where(models.NodeDiagnostic.diagnostic_id == diagnostic_id))
     diagnostic = result.scalars().first()
     if diagnostic:
         return diagnostic
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Diagnostic not found")
 
 @app.patch("/api/diagnostics/{diagnostic_id}", response_model=DiagnosticResponse)
-def update_diagnostic(diagnostic_id: int,diagnostic: DiagnosticUpdate,db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.NodeDiagnostic).where(models.NodeDiagnostic.diagnostic_id == diagnostic_id))
+async def update_diagnostic(diagnostic_id: int,diagnostic: DiagnosticUpdate,db: SessionDep):
+    result = await db.execute(select(models.NodeDiagnostic).where(models.NodeDiagnostic.diagnostic_id == diagnostic_id))
     existing_diagnostic = result.scalars().first()
     if not existing_diagnostic:raise HTTPException(status_code=404,detail="Diagnostic not found")
     update_data = diagnostic.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(existing_diagnostic, field, value)
-    db.commit()
-    db.refresh(existing_diagnostic)
+    await db.commit()
+    await db.refresh(existing_diagnostic)
     return existing_diagnostic
 
 @app.delete("/api/diagnostics/{diagnostic_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_diagnostic(diagnostic_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.NodeDiagnostic).where(models.NodeDiagnostic.diagnostic_id == diagnostic_id))
+async def delete_diagnostic(diagnostic_id: int, db: SessionDep):
+    result = await db.execute(select(models.NodeDiagnostic).where(models.NodeDiagnostic.diagnostic_id == diagnostic_id))
     diagnostic = result.scalars().first()
     if not diagnostic:
         raise HTTPException(status_code=404, detail="Diagnostic not found")
-    db.delete(diagnostic)
-    db.commit()
+    await db.delete(diagnostic)
+    await db.commit()
 
 @app.post("/api/node/{node_id}/diagnostic", response_model=DiagnosticResponse, status_code=status.HTTP_201_CREATED)
-def ingest_node_diagnostic(node_id: int, diagnostic: NodeDiagnosticCreate, current_user: Annotated[models.User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def ingest_node_diagnostic(node_id: int, diagnostic: NodeDiagnosticCreate, current_user: CurrentUserDep, db: SessionDep):
+    result = await db.execute(select(models.Node).where(models.Node.node_id == node_id))
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
@@ -474,13 +504,13 @@ def ingest_node_diagnostic(node_id: int, diagnostic: NodeDiagnosticCreate, curre
         gps_status=diagnostic.gps_status,
     )
     db.add(new_diagnostic)
-    db.commit()
-    db.refresh(new_diagnostic)
+    await db.commit()
+    await db.refresh(new_diagnostic)
     return new_diagnostic
 
 @app.post("/api/node/{node_id}/reading", response_model=ReadingResponse, status_code=status.HTTP_201_CREATED)
-def ingest_node_reading(node_id: int, reading: NodeReadingCreate, current_user: Annotated[models.User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def ingest_node_reading(node_id: int, reading: NodeReadingCreate, current_user: CurrentUserDep, db: SessionDep):
+    result = await db.execute(select(models.Node).where(models.Node.node_id == node_id))
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
@@ -496,13 +526,17 @@ def ingest_node_reading(node_id: int, reading: NodeReadingCreate, current_user: 
         motion_detected=reading.motion_detected
     )
     db.add(new_reading)
-    db.commit()
-    db.refresh(new_reading)
+    await db.commit()
+    await db.refresh(new_reading)
     return new_reading
 
 @app.post("/api/node/{node_id}/heartbeat", response_model=NodeResponse)
-def node_heartbeat(node_id: int, current_user: Annotated[models.User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def node_heartbeat(node_id: int, current_user: CurrentUserDep, db: SessionDep):
+    result = await db.execute(
+        select(models.Node)
+        .where(models.Node.node_id == node_id)
+        .options(selectinload(models.Node.targets))
+    )
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
@@ -510,13 +544,13 @@ def node_heartbeat(node_id: int, current_user: Annotated[models.User, Depends(ge
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to manage this node")
     node.last_seen = datetime.now(timezone.utc)
     node.status = "active"
-    db.commit()
-    db.refresh(node)
+    await db.commit()
+    await db.refresh(node)
     return node
 
 @app.get("/api/readings", response_model=list[ReadingResponse])
-def get_readings(
-    db: Annotated[Session, Depends(get_db)],
+async def get_readings(
+    db: SessionDep,
     node_id: int | None = None,
     user_id: int | None = None,
     limit: int | None = Query(default=None, ge=1, le=5000),
@@ -534,20 +568,20 @@ def get_readings(
     )
     if limit is not None:
         query = query.limit(limit)
-    result = db.execute(query)
+    result = await db.execute(query)
     return result.scalars().all()
 
 @app.get("/api/reading/{reading_id}", response_model=ReadingResponse)
-def get_reading(reading_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.WeatherReading).where(models.WeatherReading.reading_id == reading_id))
+async def get_reading(reading_id: int, db: SessionDep):
+    result = await db.execute(select(models.WeatherReading).where(models.WeatherReading.reading_id == reading_id))
     reading = result.scalars().first()
     if reading:
         return reading
     raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Weather reading not found")
 
 @app.post("/api/reading", response_model=ReadingResponse, status_code=status.HTTP_201_CREATED)
-def create_reading(reading: ReadingCreate, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == reading.node_id))
+async def create_reading(reading: ReadingCreate, db: SessionDep):
+    result = await db.execute(select(models.Node).where(models.Node.node_id == reading.node_id))
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND,detail="Node not found")
@@ -559,49 +593,49 @@ def create_reading(reading: ReadingCreate, db: Annotated[Session, Depends(get_db
         motion_detected=reading.motion_detected
     )
     db.add(new_reading)
-    db.commit()
-    db.refresh(new_reading)
+    await db.commit()
+    await db.refresh(new_reading)
     return new_reading
 
 @app.patch("/api/reading/{reading_id}", response_model=ReadingResponse)
-def update_reading(reading_id: int,reading: ReadingUpdate,db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.WeatherReading).where(models.WeatherReading.reading_id == reading_id))
+async def update_reading(reading_id: int,reading: ReadingUpdate,db: SessionDep):
+    result = await db.execute(select(models.WeatherReading).where(models.WeatherReading.reading_id == reading_id))
     existing_reading = result.scalars().first()
     if not existing_reading:
         raise HTTPException(status_code=404,detail="Weather reading not found")
     update_data = reading.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(existing_reading, field, value)
-    db.commit()
-    db.refresh(existing_reading)
+    await db.commit()
+    await db.refresh(existing_reading)
     return existing_reading
 
 @app.delete("/api/reading/{reading_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_reading(reading_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.WeatherReading).where(models.WeatherReading.reading_id == reading_id))
+async def delete_reading(reading_id: int, db: SessionDep):
+    result = await db.execute(select(models.WeatherReading).where(models.WeatherReading.reading_id == reading_id))
     reading = result.scalars().first()
     if not reading:
         raise HTTPException(status_code=404, detail="Weather reading not found")
-    db.delete(reading)
-    db.commit()
+    await db.delete(reading)
+    await db.commit()
 
 @app.get("/api/nodes/{node_id}/summaries/hourly", response_model=list[HourlySummaryResponse])
-def get_hourly_summaries(node_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def get_hourly_summaries(node_id: int, db: SessionDep):
+    result = await db.execute(select(models.Node).where(models.Node.node_id == node_id))
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
-    result = db.execute(select(models.HourlyWeatherSummary).where(models.HourlyWeatherSummary.node_id == node_id).order_by(models.HourlyWeatherSummary.hour_start.desc()))
+    result = await db.execute(select(models.HourlyWeatherSummary).where(models.HourlyWeatherSummary.node_id == node_id).order_by(models.HourlyWeatherSummary.hour_start.desc()))
     return result.scalars().all()
 
 @app.get("/api/nodes/{node_id}/summaries/daily", response_model=list[DailySummaryResponse])
-def get_daily_summaries(node_id: int, db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == node_id))
+async def get_daily_summaries(node_id: int, db: SessionDep):
+    result = await db.execute(select(models.Node).where(models.Node.node_id == node_id))
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=404, detail="Node not found")
     summary_date = func.date(models.HourlyWeatherSummary.hour_start)
-    result = db.execute(
+    result = await db.execute(
         select(
             summary_date.label("date"),
             (func.sum(models.HourlyWeatherSummary.avg_temperature * models.HourlyWeatherSummary.reading_count) / func.nullif(func.sum(models.HourlyWeatherSummary.reading_count), 0)).label("avg_temperature"),
@@ -619,13 +653,13 @@ def get_daily_summaries(node_id: int, db: Annotated[Session, Depends(get_db)]):
     return result.mappings().all()
 
 @app.get("/api/alerts", response_model=list[AlertResponse])
-def get_alerts(current_user: Annotated[models.User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Alert))
+async def get_alerts(current_user: CurrentUserDep, db: SessionDep):
+    result = await db.execute(select(models.Alert))
     return result.scalars().all()
 
 @app.get("/api/alert/{alert_id}", response_model=AlertResponse)
-def get_alert(alert_id: int,current_user: Annotated[models.User, Depends(get_current_user)],db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Alert).where(models.Alert.alert_id == alert_id))
+async def get_alert(alert_id: int,current_user: CurrentUserDep,db: SessionDep):
+    result = await db.execute(select(models.Alert).where(models.Alert.alert_id == alert_id))
     alert = result.scalars().first()
     if not alert:
         raise HTTPException(status_code=404,detail="Alert not found")
@@ -635,8 +669,8 @@ def get_alert(alert_id: int,current_user: Annotated[models.User, Depends(get_cur
 
 @app.post(
     "/api/alert",response_model=AlertResponse,status_code=status.HTTP_201_CREATED)
-def create_alert(alert: AlertCreate,current_user: Annotated[models.User, Depends(get_current_user)],db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Node).where(models.Node.node_id == alert.node_id))
+async def create_alert(alert: AlertCreate,current_user: CurrentUserDep,db: SessionDep):
+    result = await db.execute(select(models.Node).where(models.Node.node_id == alert.node_id))
     if not result.scalars().first():
         raise HTTPException(status_code=404,detail="Node not found")
     new_alert = models.Alert(
@@ -648,13 +682,13 @@ def create_alert(alert: AlertCreate,current_user: Annotated[models.User, Depends
         enabled=alert.enabled
     )
     db.add(new_alert)
-    db.commit()
-    db.refresh(new_alert)
+    await db.commit()
+    await db.refresh(new_alert)
     return new_alert
 
 @app.patch("/api/alert/{alert_id}", response_model=AlertResponse)
-def update_alert(alert_id: int,alert: AlertUpdate,current_user: Annotated[models.User, Depends(get_current_user)],db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Alert).where(models.Alert.alert_id == alert_id))
+async def update_alert(alert_id: int,alert: AlertUpdate,current_user: CurrentUserDep,db: SessionDep):
+    result = await db.execute(select(models.Alert).where(models.Alert.alert_id == alert_id))
     existing_alert = result.scalars().first()
     if not existing_alert:
         raise HTTPException(status_code=404,detail="Alert not found")
@@ -663,17 +697,17 @@ def update_alert(alert_id: int,alert: AlertUpdate,current_user: Annotated[models
     update_data = alert.model_dump(exclude_unset=True)
     for field, value in update_data.items():
         setattr(existing_alert, field, value)
-    db.commit()
-    db.refresh(existing_alert)
+    await db.commit()
+    await db.refresh(existing_alert)
     return existing_alert
 
 @app.delete("/api/alert/{alert_id}", status_code=status.HTTP_204_NO_CONTENT)
-def delete_alert(alert_id: int, current_user: Annotated[models.User, Depends(get_current_user)], db: Annotated[Session, Depends(get_db)]):
-    result = db.execute(select(models.Alert).where(models.Alert.alert_id == alert_id))
+async def delete_alert(alert_id: int, current_user: CurrentUserDep, db: SessionDep):
+    result = await db.execute(select(models.Alert).where(models.Alert.alert_id == alert_id))
     alert = result.scalars().first()
     if not alert:
         raise HTTPException(status_code=404, detail="Alert not found")
     if alert.user_id != current_user.user_id:
         raise HTTPException(status_code=403, detail="Not allowed to modify this alert")
-    db.delete(alert)
-    db.commit()
+    await db.delete(alert)
+    await db.commit()
