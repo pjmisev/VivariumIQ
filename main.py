@@ -8,7 +8,6 @@ from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.templating import Jinja2Templates
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
 from starlette.exceptions import HTTPException as StarletteHTTPException
@@ -19,6 +18,7 @@ from auth import create_access_token, create_demo_token, is_demo_token, hash_pas
 from deps import CurrentUserDep, SessionDep
 from mqtt_listener import start_mqtt_listener, stop_mqtt_listener
 from species_presets import PRESETS_BY_KEY, SPECIES_PRESETS, get_preset_groups
+from templating import templates
 from schemas import AlertCreate, AlertResponse, AlertUpdate, DiagnosticCreate, DiagnosticResponse, DiagnosticUpdate, DailySummaryResponse, HourlySummaryResponse,NodeCreate, NodeDiagnosticCreate, NodeReadingCreate, NodeResponse, NodeTargetsInput, NodeTargetsResponse, NodeUpdate, ReadingCreate, ReadingResponse, ReadingUpdate, SpeciesPresetResponse, TokenResponse, UserCreate, UserLogin, UserResponse, UserUpdate
 
 TARGET_RANGE_FIELDS = (
@@ -56,8 +56,6 @@ async def lifespan(app: FastAPI):
 app = FastAPI(lifespan=lifespan)
 
 app.mount("/static", StaticFiles(directory="static"), name="static")
-templates = Jinja2Templates(directory="templates")
-templates.env.globals["asset_version"] = "2026-11-13-5"
 
 
 @app.middleware("http")
