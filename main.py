@@ -1,12 +1,10 @@
-import hmac
-import os
 from datetime import datetime, timezone
 from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request, status
 from fastapi.exceptions import RequestValidationError
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
 from sqlalchemy import select, func
 from sqlalchemy.orm import selectinload
@@ -14,10 +12,11 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import models
 from database import Base, engine
-from auth import create_access_token, create_demo_token, is_demo_token, hash_password, require_self, verify_password, DEMO_COOKIE_NAME, DEMO_TOKEN_EXPIRE_HOURS
+from auth import create_access_token, is_demo_token, hash_password, require_self, verify_password, DEMO_COOKIE_NAME
 from deps import CurrentUserDep, SessionDep
 from mqtt_listener import start_mqtt_listener, stop_mqtt_listener
-from species_presets import PRESETS_BY_KEY, SPECIES_PRESETS, get_preset_groups
+from routers import pages
+from species_presets import PRESETS_BY_KEY
 from templating import templates
 from schemas import AlertCreate, AlertResponse, AlertUpdate, DiagnosticCreate, DiagnosticResponse, DiagnosticUpdate, DailySummaryResponse, HourlySummaryResponse,NodeCreate, NodeDiagnosticCreate, NodeReadingCreate, NodeResponse, NodeTargetsInput, NodeTargetsResponse, NodeUpdate, ReadingCreate, ReadingResponse, ReadingUpdate, SpeciesPresetResponse, TokenResponse, UserCreate, UserLogin, UserResponse, UserUpdate
 
@@ -67,107 +66,7 @@ async def demo_mode_middleware(request: Request, call_next):
     return response
 
 
-@app.get("/demo", include_in_schema=False, name="demo")
-def demo(request: Request, key: str | None = None):
-    expected = os.getenv("DEMO_MODE_KEY", "").strip()
-    if not expected or not key or not hmac.compare_digest(key, expected):
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Not found")
-    response = RedirectResponse("/app", status_code=303)
-    response.set_cookie(
-        DEMO_COOKIE_NAME,
-        create_demo_token(),
-        max_age=DEMO_TOKEN_EXPIRE_HOURS * 3600,
-        httponly=True,
-        samesite="lax",
-        secure=(request.url.scheme == "https"),
-        path="/",
-    )
-    return response
-
-
-@app.get("/demo/exit", include_in_schema=False, name="demo_exit")
-def demo_exit():
-    response = RedirectResponse("/", status_code=303)
-    response.delete_cookie(DEMO_COOKIE_NAME, path="/")
-    return response
-
-
-@app.get("/", include_in_schema=False, name="home")
-def home(request: Request):
-    return templates.TemplateResponse(request, "landing.html", {"title": "Enclosure intelligence"})
-
-
-@app.get("/login", include_in_schema=False, name="login")
-def login_page(request: Request):
-    return templates.TemplateResponse(request, "login.html", {"title": "Welcome back"})
-
-
-@app.get("/register", include_in_schema=False, name="register")
-def register_page(request: Request):
-    return templates.TemplateResponse(request, "register.html", {"title": "Create your account"})
-
-
-@app.get("/app", include_in_schema=False, name="dashboard")
-def dashboard_page(request: Request):
-    return templates.TemplateResponse(
-        request,
-        "dashboard.html",
-        {"title": "Overview", "page": "dashboard", "active": "dashboard"},
-    )
-
-
-@app.get("/app/nodes", include_in_schema=False, name="nodes")
-def nodes_page(request: Request):
-    return templates.TemplateResponse(
-        request,
-        "nodes.html",
-        {
-            "title": "Enclosures",
-            "page": "nodes",
-            "active": "nodes",
-            "presets": SPECIES_PRESETS,
-            "preset_groups": get_preset_groups(),
-        },
-    )
-
-
-@app.get("/app/nodes/{node_id}", include_in_schema=False, name="node_detail")
-def node_detail_page(request: Request, node_id: int):
-    return templates.TemplateResponse(
-        request,
-        "node_detail.html",
-        {
-            "title": "Enclosure",
-            "page": "node-detail",
-            "active": "nodes",
-            "node_id": node_id,
-            "presets": SPECIES_PRESETS,
-            "preset_groups": get_preset_groups(),
-        },
-    )
-
-
-@app.get("/app/alerts", include_in_schema=False, name="alerts")
-def alerts_page(request: Request):
-    return templates.TemplateResponse(
-        request,
-        "alerts.html",
-        {"title": "Alerts", "page": "alerts", "active": "alerts"},
-    )
-
-
-@app.get("/app/profile", include_in_schema=False, name="profile")
-def profile_page(request: Request):
-    return templates.TemplateResponse(
-        request,
-        "profile.html",
-        {"title": "Profile", "page": "profile", "active": "profile"},
-    )
-
-
-@app.get("/health", include_in_schema=False)
-def health():
-    return {"status": "ok"}
+app.include_router(pages.router)
 
 
 @app.get("/api/nodes", response_model=list[NodeResponse])
