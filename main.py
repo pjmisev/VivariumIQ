@@ -1,7 +1,6 @@
 from contextlib import asynccontextmanager
-from typing import Annotated
 
-from fastapi import Depends, FastAPI, HTTPException, Request, status
+from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -10,12 +9,12 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import models
 from database import Base, engine
-from auth import create_access_token, is_demo_token, hash_password, require_self, verify_password, DEMO_COOKIE_NAME
+from auth import is_demo_token, DEMO_COOKIE_NAME
 from deps import CurrentUserDep, SessionDep
 from mqtt_listener import start_mqtt_listener, stop_mqtt_listener
-from routers import diagnostics, nodes, pages, readings, species
+from routers import diagnostics, nodes, pages, readings, species, users
 from templating import templates
-from schemas import AlertCreate, AlertResponse, AlertUpdate, DailySummaryResponse, HourlySummaryResponse, TokenResponse, UserCreate, UserLogin, UserResponse, UserUpdate
+from schemas import AlertCreate, AlertResponse, AlertUpdate, DailySummaryResponse, HourlySummaryResponse
 
 
 @asynccontextmanager
@@ -47,80 +46,8 @@ app.include_router(nodes.router)
 app.include_router(readings.router)
 app.include_router(diagnostics.router)
 app.include_router(species.router)
+app.include_router(users.router)
 
-
-@app.post("/api/user", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
-async def create_user(user: UserCreate, db: SessionDep):
-    result = await db.execute(select(models.User).where(models.User.username == user.username))
-    if result.scalars().first():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Username already exists")
-    result = await db.execute(select(models.User).where(models.User.email == user.email))
-    if result.scalars().first():
-        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Email already exists")
-    new_user = models.User(username=user.username, email=user.email, password_hash=hash_password(user.password))
-    db.add(new_user)
-    await db.commit()
-    await db.refresh(new_user)
-    return new_user
-
-@app.get("/api/users", response_model=list[UserResponse])
-async def get_users(db: SessionDep):
-    result = await db.execute(select(models.User))
-    return result.scalars().all()
-
-@app.get("/api/user/{user_id}", response_model=UserResponse)
-async def get_user(user_id: int, db: SessionDep):
-    result = await db.execute(select(models.User).where(models.User.user_id == user_id))
-    user = result.scalars().first()
-    if user:
-        return user
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
-
-@app.patch("/api/user/{user_id}", response_model=UserResponse)
-async def update_user(user_id: int,user: UserUpdate,current_user: Annotated[models.User, Depends(require_self)],db: SessionDep):
-    result = await db.execute(select(models.User).where(models.User.user_id == user_id))
-    existing_user = result.scalars().first()
-    if not existing_user:
-        raise HTTPException(status_code=404,detail="User not found")
-    if user.username is not None and user.username != existing_user.username:
-        result = await db.execute(
-            select(models.User).where(models.User.username == user.username)
-        )
-        if result.scalars().first():
-            raise HTTPException(status_code=400, detail="Username already exists")
-    if user.email is not None and user.email != existing_user.email:
-        result = await db.execute(
-            select(models.User).where(models.User.email == user.email)
-        )
-        if result.scalars().first():
-            raise HTTPException(status_code=400, detail="Email already exists")
-    update_data = user.model_dump(exclude_unset=True)
-    for field, value in update_data.items():
-        setattr(existing_user, field, value)
-    await db.commit()
-    await db.refresh(existing_user)
-    return existing_user
-
-@app.delete("/api/user/{user_id}", status_code=status.HTTP_204_NO_CONTENT)
-async def delete_user(user_id: int, current_user: Annotated[models.User, Depends(require_self)], db: SessionDep):
-    result = await db.execute(select(models.User).where(models.User.user_id == user_id))
-    user = result.scalars().first()
-    if not user:
-        raise HTTPException(status_code=404, detail="User not found")
-    await db.delete(user)
-    await db.commit()
-
-@app.post("/api/auth/login", response_model=TokenResponse)
-async def login(credentials: UserLogin, db: SessionDep):
-    result = await db.execute(select(models.User).where(models.User.email == credentials.email))
-    user = result.scalars().first()
-    if not user or not verify_password(credentials.password, user.password_hash):
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid email or password")
-    return TokenResponse(access_token=create_access_token(user.user_id))
-
-@app.get("/api/auth/me", response_model=UserResponse)
-async def get_me(current_user: CurrentUserDep):
-    return current_user
 
 @app.exception_handler(StarletteHTTPException)
 def general_http_exception_handler(request: Request, exception: StarletteHTTPException):
