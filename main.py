@@ -4,7 +4,7 @@ from fastapi import FastAPI, HTTPException, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.staticfiles import StaticFiles
-from sqlalchemy import select, func
+from sqlalchemy import select
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 import models
@@ -12,9 +12,9 @@ from database import Base, engine
 from auth import is_demo_token, DEMO_COOKIE_NAME
 from deps import CurrentUserDep, SessionDep
 from mqtt_listener import start_mqtt_listener, stop_mqtt_listener
-from routers import diagnostics, nodes, pages, readings, species, users
+from routers import diagnostics, nodes, pages, readings, species, summaries, users
 from templating import templates
-from schemas import AlertCreate, AlertResponse, AlertUpdate, DailySummaryResponse, HourlySummaryResponse
+from schemas import AlertCreate, AlertResponse, AlertUpdate
 
 
 @asynccontextmanager
@@ -47,6 +47,7 @@ app.include_router(readings.router)
 app.include_router(diagnostics.router)
 app.include_router(species.router)
 app.include_router(users.router)
+app.include_router(summaries.router)
 
 
 @app.exception_handler(StarletteHTTPException)
@@ -79,39 +80,6 @@ def validation_exception_handler(request: Request, exception: RequestValidationE
         },
         status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
     )
-
-@app.get("/api/nodes/{node_id}/summaries/hourly", response_model=list[HourlySummaryResponse])
-async def get_hourly_summaries(node_id: int, db: SessionDep):
-    result = await db.execute(select(models.Node).where(models.Node.node_id == node_id))
-    node = result.scalars().first()
-    if not node:
-        raise HTTPException(status_code=404, detail="Node not found")
-    result = await db.execute(select(models.HourlyWeatherSummary).where(models.HourlyWeatherSummary.node_id == node_id).order_by(models.HourlyWeatherSummary.hour_start.desc()))
-    return result.scalars().all()
-
-@app.get("/api/nodes/{node_id}/summaries/daily", response_model=list[DailySummaryResponse])
-async def get_daily_summaries(node_id: int, db: SessionDep):
-    result = await db.execute(select(models.Node).where(models.Node.node_id == node_id))
-    node = result.scalars().first()
-    if not node:
-        raise HTTPException(status_code=404, detail="Node not found")
-    summary_date = func.date(models.HourlyWeatherSummary.hour_start)
-    result = await db.execute(
-        select(
-            summary_date.label("date"),
-            (func.sum(models.HourlyWeatherSummary.avg_temperature * models.HourlyWeatherSummary.reading_count) / func.nullif(func.sum(models.HourlyWeatherSummary.reading_count), 0)).label("avg_temperature"),
-            (func.sum(models.HourlyWeatherSummary.avg_humidity * models.HourlyWeatherSummary.reading_count) / func.nullif(func.sum(models.HourlyWeatherSummary.reading_count), 0)).label("avg_humidity"),
-            (func.sum(models.HourlyWeatherSummary.avg_pressure * models.HourlyWeatherSummary.reading_count) / func.nullif(func.sum(models.HourlyWeatherSummary.reading_count), 0)).label("avg_pressure"),
-            func.coalesce(func.sum(models.HourlyWeatherSummary.motion_count), 0).label("motion_count"),
-            func.min(models.HourlyWeatherSummary.min_temperature).label("min_temperature"),
-            func.max(models.HourlyWeatherSummary.max_temperature).label("max_temperature"),
-            func.sum(models.HourlyWeatherSummary.reading_count).label("reading_count")
-        )
-        .where(models.HourlyWeatherSummary.node_id == node_id)
-        .group_by(summary_date)
-        .order_by(summary_date.desc())
-    )
-    return result.mappings().all()
 
 @app.get("/api/alerts", response_model=list[AlertResponse])
 async def get_alerts(current_user: CurrentUserDep, db: SessionDep):
