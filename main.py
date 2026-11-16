@@ -13,9 +13,9 @@ from database import Base, engine
 from auth import create_access_token, is_demo_token, hash_password, require_self, verify_password, DEMO_COOKIE_NAME
 from deps import CurrentUserDep, SessionDep
 from mqtt_listener import start_mqtt_listener, stop_mqtt_listener
-from routers import diagnostics, nodes, pages, readings
+from routers import diagnostics, nodes, pages, readings, species
 from templating import templates
-from schemas import AlertCreate, AlertResponse, AlertUpdate, DailySummaryResponse, HourlySummaryResponse, SpeciesPresetResponse, TokenResponse, UserCreate, UserLogin, UserResponse, UserUpdate
+from schemas import AlertCreate, AlertResponse, AlertUpdate, DailySummaryResponse, HourlySummaryResponse, TokenResponse, UserCreate, UserLogin, UserResponse, UserUpdate
 
 
 @asynccontextmanager
@@ -46,11 +46,8 @@ app.include_router(pages.router)
 app.include_router(nodes.router)
 app.include_router(readings.router)
 app.include_router(diagnostics.router)
+app.include_router(species.router)
 
-
-@app.get("/api/species-presets", response_model=list[SpeciesPresetResponse])
-def get_species_presets():
-    return SPECIES_PRESETS
 
 @app.post("/api/user", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(user: UserCreate, db: SessionDep):
