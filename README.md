@@ -133,8 +133,8 @@ See [Project Status and Known Issues](#project-status-and-known-issues) for the 
 | Language | Python 3.13+ (project pins 3.14 in `pyproject.toml`) |
 | Framework | FastAPI |
 | Data validation | Pydantic v2 |
-| ORM | SQLAlchemy 2 |
-| Database | MariaDB 12 / MySQL, PyMySQL driver |
+| ORM | SQLAlchemy 2 (async engine and `AsyncSession`) |
+| Database | MariaDB 12 / MySQL, asyncmy driver |
 | Telemetry | MQTT / MQTTS, Eclipse Mosquitto, paho-mqtt |
 | Templating | Jinja2 |
 | Styling | Tailwind CSS 4, daisyUI 5, custom CSS, Inter and Plus Jakarta Sans |
@@ -150,11 +150,22 @@ See [Project Status and Known Issues](#project-status-and-known-issues) for the 
 
 ```
 .
-├── main.py                 # FastAPI app, REST endpoints, web routes
+├── main.py                 # FastAPI app assembly: lifespan, middleware, exception handlers, router wiring
+├── routers/                # APIRouter modules grouped by resource
+│   ├── pages.py            # Landing, auth, app shell, demo and health routes
+│   ├── nodes.py            # Enclosure CRUD and environment targets
+│   ├── readings.py         # Reading CRUD, node ingestion and heartbeat
+│   ├── diagnostics.py      # Diagnostic CRUD and node diagnostic ingestion
+│   ├── users.py            # Accounts, login and current user
+│   ├── alerts.py           # Threshold alert CRUD
+│   ├── summaries.py        # Hourly and daily rollups
+│   └── species.py          # Species preset listing
+├── deps.py                 # Shared Annotated session and current-user dependencies
+├── templating.py           # Shared Jinja2Templates instance
 ├── auth.py                 # Password hashing, JWT creation and dependencies
 ├── models.py               # SQLAlchemy models
 ├── schemas.py              # Pydantic request/response schemas
-├── database.py             # Engine, session factory and Base
+├── database.py             # Async engine, session factory and Base
 ├── mqtt_listener.py        # Mosquitto subscriber and telemetry ingestion
 ├── hourly_summary.py       # Hourly aggregation job
 ├── mosquitto.conf          # Local broker configuration
@@ -299,7 +310,7 @@ Create `.env` in the project root:
 
 | Variable | Description |
 |---|---|
-| `DATABASE_URL` | SQLAlchemy URL, for example `mysql+pymysql://vivariumiq:vivariumiq@localhost:3306/vivariumiq_db`. |
+| `DATABASE_URL` | SQLAlchemy URL, for example `mysql+asyncmy://vivariumiq:vivariumiq@localhost:3306/vivariumiq_db`. |
 | `SECRET_KEY` | Long random string used to sign JWTs. Change this in production. |
 | `MQTT_BROKER` | Broker hostname. Must be the real hostname when TLS is enabled. |
 | `MQTT_PORT` | Broker port, `1883` by default, `8883` for TLS. |
@@ -308,7 +319,7 @@ Create `.env` in the project root:
 | `MARIADB_PASSWORD` | Docker Compose only: password for the `vivariumiq` database user. |
 | `MARIADB_ROOT_PASSWORD` | Docker Compose only: MariaDB root password. |
 
-> If `DATABASE_URL` is omitted, the API falls back to `mysql+pymysql://root:password@localhost:3306/vivariumiq_db`. Do not rely on this default outside local development.
+> If `DATABASE_URL` is omitted, the API falls back to `mysql+asyncmy://root:password@localhost:3306/vivariumiq_db`. Do not rely on this default outside local development.
 
 ---
 
@@ -577,13 +588,13 @@ The API exposes the results:
 
 ## Testing
 
-The test suite covers authentication, node ownership, reading ingestion, heartbeats and the `401`/`403` paths. Tests run against in-memory SQLite, so no database or broker is needed.
+The test suite covers authentication, node ownership, reading ingestion, heartbeats and the `401`/`403` paths. It runs against an in-memory SQLite database through the async engine, so no database or broker is needed.
 
 ```bash
 uv run pytest
 ```
 
-The suite is in `tests/test_node_auth.py`.
+The tests live in `tests/test_node_auth.py` and `tests/test_pages.py`, with the shared async client fixture in `tests/conftest.py`.
 
 ---
 
