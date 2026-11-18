@@ -73,7 +73,7 @@ class WeatherReading(Base):
 class HourlyWeatherSummary(Base):
     __tablename__ = "hourly_weather_summary"
     summary_id: Mapped[int] = mapped_column(
-        BigInteger, primary_key=True, autoincrement=True)
+        BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     node_id: Mapped[int] = mapped_column(
         Integer, ForeignKey("node.node_id", ondelete="CASCADE"),
         nullable=False)
