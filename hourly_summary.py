@@ -1,15 +1,16 @@
+import asyncio
 from datetime import datetime, timedelta, timezone
-from sqlalchemy import func
+from sqlalchemy import func, select
 from database import SessionLocal
 from models import WeatherReading, HourlyWeatherSummary
 
-def calculate_hourly_summary():
+async def calculate_hourly_summary():
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
     previous_hour = now - timedelta(hours=1)
 
-    with SessionLocal() as db:
-        results = (
-            db.query(
+    async with SessionLocal() as db:
+        result = await db.execute(
+            select(
                 WeatherReading.node_id,
                 func.avg(WeatherReading.temperature),
                 func.avg(WeatherReading.humidity),
@@ -19,38 +20,38 @@ def calculate_hourly_summary():
                 func.max(WeatherReading.temperature),
                 func.count(WeatherReading.reading_id),
             )
-            .filter(
+            .where(
                 WeatherReading.recorded_at >= previous_hour,
                 WeatherReading.recorded_at < now,
             )
             .group_by(WeatherReading.node_id)
-            .all()
         )
+        results = result.all()
 
-        for result in results:
-            summary = (
-                db.query(HourlyWeatherSummary)
-                .filter_by(
-                    node_id=result[0],
+        for row in results:
+            existing = (
+                await db.execute(
+                    select(HourlyWeatherSummary).where(
+                        HourlyWeatherSummary.node_id == row[0],
+                        HourlyWeatherSummary.hour_start == previous_hour.replace(tzinfo=None),
+                    )
+                )
+            ).scalars().first()
+            if existing is None:
+                existing = HourlyWeatherSummary(
+                    node_id=row[0],
                     hour_start=previous_hour.replace(tzinfo=None),
                 )
-                .first()
-            )
-            if summary is None:
-                summary = HourlyWeatherSummary(
-                    node_id=result[0],
-                    hour_start=previous_hour.replace(tzinfo=None),
-                )
-                db.add(summary)
-            summary.avg_temperature = result[1]
-            summary.avg_humidity = result[2]
-            summary.avg_pressure = result[3]
-            summary.motion_count = result[4]
-            summary.min_temperature = result[5]
-            summary.max_temperature = result[6]
-            summary.reading_count = result[7]
-        db.commit()
+                db.add(existing)
+            existing.avg_temperature = row[1]
+            existing.avg_humidity = row[2]
+            existing.avg_pressure = row[3]
+            existing.motion_count = row[4]
+            existing.min_temperature = row[5]
+            existing.max_temperature = row[6]
+            existing.reading_count = row[7]
+        await db.commit()
     print(f"Processed {len(results)} hourly summaries.")
 
 if __name__ == "__main__":
-    calculate_hourly_summary()
+    asyncio.run(calculate_hourly_summary())
