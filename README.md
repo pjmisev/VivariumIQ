@@ -169,7 +169,8 @@ See [Project Status and Known Issues](#project-status-and-known-issues) for the 
 ├── hourly_summary.py       # Hourly aggregation job
 ├── mosquitto.conf          # Local broker configuration
 ├── mosquitto-tls.conf      # TLS listener configuration for the server
-├── docker-compose.yml      # Database, API and broker services
+├── docker-compose.yml      # Local development: database, API and broker services
+├── docker-compose.prod.yml # Production: API only, self-hosted database and broker
 ├── Dockerfile              # API image
 ├── database/
 │   ├── schema.sql          # Database schema
@@ -286,6 +287,83 @@ docker compose down -v            # stop and delete the database volume
 ```
 
 The API container runs the production server (`fastapi run`) from a prebuilt virtual environment, not a bind-mounted dev server.
+
+### Production deployment (self-hosted database and broker)
+
+The `db` and `mqtt` services in `docker-compose.yml` are for local development only. In production the MariaDB database and the Mosquitto broker are self-hosted on the server (the database is backed up by the cron job), so neither runs in Docker. `docker-compose.prod.yml` runs only the API container, using host networking so `localhost` inside the container is the host and it can reach the self-hosted database and broker directly.
+
+**Prerequisites (on the server):**
+
+* Docker Engine and the Docker Compose plugin installed.
+* The self-hosted database running with `database/schema.sql` applied. With host networking the API connects over its loopback, so the default `bind-address = 127.0.0.1` is fine and the database user must be reachable as `'<user>'@'localhost'`.
+* The self-hosted Mosquitto broker running (plain `1883`, or the TLS `8883` listener - see [MQTT over TLS](#mqtt-over-tls)).
+* A reverse proxy (nginx/Caddy) in front, terminating TLS on `443` and forwarding to `127.0.0.1:8000` for the dashboard. The API binds to `127.0.0.1` only, so the proxy is what exposes it publicly.
+
+**1. Get the code:**
+
+```bash
+git clone https://github.com/pjmisev/VivariumIQ.git
+cd VivariumIQ
+git pull            # on later deploys
+```
+
+**2. Create `.env`** (Compose reads it automatically):
+
+```bash
+cp .env.example .env
+```
+
+Set at least:
+
+```bash
+DATABASE_URL=mysql+asyncmy://vivariumiq:<db-password>@localhost:3306/vivariumiq_db
+SECRET_KEY=<long random string>
+MQTT_BROKER=localhost              # or mqtt.pjmisev.com when using TLS
+MQTT_PORT=1883                     # 8883 with MQTT_TLS=true for TLS
+MQTT_TLS=false
+MQTT_CA_FILE=/etc/ssl/certs/ca-certificates.crt
+```
+
+`DATABASE_URL` and `SECRET_KEY` are required by the prod file, so Compose fails fast if either is missing.
+
+**3. Build the image** (this builds only the api; MariaDB and Mosquitto are not involved in the build):
+
+```bash
+docker compose -f docker-compose.prod.yml build
+```
+
+**4. Start the container:**
+
+```bash
+docker compose -f docker-compose.prod.yml up -d
+```
+
+**5. Check it is up:**
+
+```bash
+docker compose -f docker-compose.prod.yml ps          # api should be healthy
+curl -s http://localhost:8000/health                  # {"status":"ok"}
+docker compose -f docker-compose.prod.yml logs -f api # follow the logs, Ctrl-C to stop
+```
+
+The api log should show `connected to mqtt broker ...` once the listener attaches to the host broker.
+
+**6. Rebuild after a code update:**
+
+```bash
+git pull
+docker compose -f docker-compose.prod.yml up -d --build
+```
+
+Useful commands:
+
+```bash
+docker compose -f docker-compose.prod.yml ps
+docker compose -f docker-compose.prod.yml logs -f api
+docker compose -f docker-compose.prod.yml down          # stop the container
+```
+
+Because the container uses host networking, `localhost` in `DATABASE_URL` and `MQTT_BROKER` points at the server itself, and the plain `1883` listener is fine since that traffic stays on the machine. To use the TLS listener instead, set `MQTT_TLS=true`, `MQTT_PORT=8883` and `MQTT_BROKER` to the hostname on the certificate (`mqtt.pjmisev.com`), since the certificate is verified against that hostname.
 
 ### Option 2: Local development
 
