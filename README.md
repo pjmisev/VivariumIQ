@@ -1,8 +1,10 @@
 # VivariumIQ
 
-VivariumIQ is a full-stack IoT remote monitoring and behavioral tracking system for exotic pet enclosures. A Raspberry Pi 400 with a complete sensor array captures microclimate telemetry, atmospheric pressure trends, regional positioning and physical security events. The data streams over an MQTT pub/sub broker to a cloud-hosted FastAPI backend, which validates and stores it, builds hourly and daily summaries, and serves a web dashboard and REST API.
+VivariumIQ is a full-stack IoT remote monitoring and behavioural tracking system for exotic pet enclosures. A Raspberry Pi 5 with a small sensor array continuously measures the enclosure microclimate, atmospheric pressure and animal activity; the telemetry streams over an MQTT publish/subscribe broker to a cloud-hosted FastAPI backend, which validates and stores it, builds hourly and daily summaries, and serves a web dashboard and REST API.
 
-This repository contains the backend API, the MQTT ingestion service and the web dashboard.
+VivariumIQ watches the environment inside a vivarium, not the weather outside it. The same sensors that a weather station would use (temperature, humidity and pressure) are read here to keep an animal's habitat inside safe ranges, and a PIR sensor turns movement into activity and intrusion events. Everything is scoped to an enclosure that belongs to a user account.
+
+This repository contains the backend API, the MQTT ingestion service and the web dashboard. The Raspberry Pi node that reads the hardware and publishes the telemetry lives in the companion [`VivariumIQ-Node`](https://github.com/pjmisev/VivariumIQ-Node) repository.
 
 ---
 
@@ -30,96 +32,97 @@ This repository contains the backend API, the MQTT ingestion service and the web
 
 ## System Architecture and Hardware
 
-**Controller:** Raspberry Pi 400
+**Controller:** Raspberry Pi 5 in a custom 3D-printed enclosure.
 
-**Sensor and Actuator Array:**
+**Sensor array:**
 
-- Temperature and humidity sensor for microclimate monitoring
-- Barometer for atmospheric pressure and seasonal trend analysis
-- GPS sensor for regional coordinate tracking and native hemisphere day-length calculations
-- PIR sensor for enclosure intrusion and animal movement detection
-- LED light and piezo buzzer for local visual and audible alerts
+- **DHT22** temperature and humidity sensor for the enclosure microclimate.
+- **BMP280** barometer for atmospheric pressure and slow trend analysis.
+- **PIR** motion sensor for animal movement and enclosure-intrusion events.
 
-**Communication Protocols:** MQTTS between the Pi and the broker, HTTPS for the web dashboard and REST API, MQTT pub/sub for telemetry ingestion.
+**Communication protocols:** MQTTS between the Pi and the broker, HTTPS for the web dashboard and REST API, and MQTT publish/subscribe for telemetry ingestion.
 
-**Backend and Frontend:** FastAPI, Jinja2 templates, Tailwind CSS 4 and daisyUI 5, with a custom VivariumIQ light/dark theme.
+**Backend and frontend:** FastAPI, Jinja2 templates, Tailwind CSS 4 and daisyUI 5 with a custom VivariumIQ light/dark theme.
 
 **Database:** MySQL / MariaDB (MariaDB 12 in Docker Compose).
 
-**Cloud Infrastructure:** AWS, with Mosquitto, a MySQL database and the API running on the server.
+**Cloud infrastructure:** AWS, with Mosquitto, a MySQL database and the API running on the server.
+
+The node talks to the backend over two transports: REST over HTTPS to log in, register the account and the enclosure, and verify the saved JWT; and MQTT over TLS to publish every reading, diagnostic and heartbeat. The backend subscribes to the broker, checks the JWT inside each payload against the enclosure owner, and stores the data.
 
 ---
 
 ## Key Features
 
-- **Health Status Banner:** A front-and-center, color-coded dashboard indicator reflecting overall system and environmental health (Optimal, Environmental Drift, Critical Alert).
-- **Biological Clock and Liveliness Index:** Processes environmental streams alongside regional GPS data to estimate behavioral shifts and activity levels.
-- **Intrusion and Motion Detection:** PIR events are ingested with every sample and rolled up into hourly and daily motion counts for behavioral and security insight.
-- **Multi-Pet Management:** Switch between animal profiles and enclosures from a unified web interface.
-- **Bidirectional Actuator Control:** Remotely trigger the local warning LED or piezo buzzer on the Raspberry Pi from the cloud dashboard via MQTT commands.
-- **Telemetry Ingestion:** Raw sensor samples, sensor health diagnostics and heartbeats are received over MQTT and stored per enclosure node.
-- **Historical Trends:** Hourly aggregates and daily rollups of temperature, humidity, pressure and motion counts, exposed through dedicated REST endpoints.
-- **User Accounts and Alerts:** JWT-based authentication and user-defined threshold alerts per measurement.
+- **Health status banner:** a front-and-centre, colour-coded dashboard indicator reflecting overall enclosure and environmental health (Optimal, Environmental Drift, Critical Alert).
+- **Husbandry targets:** each enclosure can use one of 55 species presets or custom temperature, humidity and pressure ranges that drive the health banner and the "in target" status.
+- **Motion and intrusion detection:** PIR events are ingested with every sample and rolled up into hourly and daily motion counts for behavioural and security insight.
+- **Telemetry ingestion:** raw sensor samples, sensor-health diagnostics and heartbeats are received over MQTT and stored per enclosure.
+- **Historical trends:** hourly aggregates and daily rollups of temperature, humidity, pressure and motion, exposed through dedicated REST endpoints.
+- **Multi-enclosure management:** several enclosures can be registered and monitored from one account and switched between in the dashboard.
+- **User accounts and alerts:** JWT-based authentication and user-defined threshold alerts per measurement.
+- **Offline detection:** a watchdog keeps each enclosure's status in sync with how recently it reported, so stale enclosures flip to `offline` on their own.
 
 ---
 
 ## How It Works
 
 ```
-Raspberry Pi 400 (enclosure node)        Mosquitto broker          VivariumIQ API
+Raspberry Pi 5 (enclosure node)          Mosquitto broker          VivariumIQ API
 ┌──────────────────────────┐            ┌──────────────┐         ┌────────────────────┐
-│ DHT22 / BMP280 / PIR /    │            │              │         │  mqtt_listener.py  │
-│ GPS / actuators           │ ─────────▶ │   vivariumiq/    │ ──────▶ │  verifies the JWT, │
-│ sensor loop publishes     │  publish   │  <node_id>/  │         │  stores readings,  │
-│ JSON every few seconds    │            │   ...        │         │  diagnostics and   │
+│ DHT22 / BMP280 / PIR      │            │              │         │  mqtt_listener.py  │
+│ sensor loop publishes     │ ─────────▶ │  vivariumiq/ │ ──────▶ │  verifies the JWT, │
+│ JSON every interval       │  publish   │ <node_id>/…  │         │  stores readings,  │
+│                           │            │              │         │  diagnostics and   │
 └──────────────────────────┘            └──────────────┘         │  heartbeats        │
         │                                                          └────────────────────┘
-        │ 1. register node with the owner's JWT
+        │ 1. register the enclosure with the owner's JWT
         └────────── POST /api/node (HTTPS REST) ────────────────────▶ create_node endpoint
 ```
 
-1. **Register** - the node registers itself once with `POST /api/node`, sending the owner's JWT. The API takes the user id from the token, never from the request body, so a node is always linked to the logged-in user.
+1. **Register** - the enclosure registers itself once with `POST /api/node`, sending the owner's JWT. The API takes the user id from the token, never from the request body, so an enclosure is always linked to the logged-in user.
 2. **Publish** - the sensor loop reads the hardware and publishes each sample to `vivariumiq/<node_id>/reading`, including the owner's JWT in the payload.
-3. **Verify and store** - `mqtt_listener.py` decodes the token, checks that it belongs to the user that registered the node, stores the reading and marks the node `active` with a fresh `last_seen`. Messages with a missing, expired or foreign token are silently ignored.
-4. **Summarize** - a scheduled job aggregates raw readings into hourly summaries, and the API rolls those up into daily figures on request.
-5. **Serve** - the REST API and web dashboard expose live status, historical trends, diagnostics and alerts.
+3. **Verify and store** - `mqtt_listener.py` decodes the token, checks that it belongs to the user that registered the enclosure, stores the reading and marks the enclosure `active` with a fresh `last_seen`. Messages with a missing, expired or foreign token are ignored.
+4. **Watch** - a watchdog reconciles each enclosure's status against the freshness of its newest reading, so an enclosure that stops reporting is marked `offline`.
+5. **Summarise** - a scheduled job aggregates raw readings into hourly summaries, and the API rolls those up into daily figures on request.
+6. **Serve** - the REST API and web dashboard expose live status, historical trends, diagnostics and alerts.
 
-> The MQTT topic prefix and several internal identifiers still use the original `VivariumIQ` name for compatibility with nodes already deployed. The product and database are VivariumIQ.
+> Several database and MQTT identifiers still use the original `weather_*` and `vivariumiq` names for compatibility with enclosures already deployed. The product is VivariumIQ and the system monitors enclosures.
 
 ---
 
 ## Web Dashboard
 
-The web interface is server-rendered with Jinja2 and progressively enhanced with a small vanilla JavaScript layer. Tailwind CSS 4, daisyUI 5, and Chart.js are vendored under `static/vendor/`, so there is no frontend build step or runtime CDN dependency.
+The web interface is server-rendered with Jinja2 and progressively enhanced with a small vanilla JavaScript layer. Tailwind CSS 4, daisyUI 5 and Chart.js are vendored under `static/vendor/`, so there is no frontend build step or runtime CDN dependency.
 
 | Route | Purpose |
 |---|---|
 | `/` | Public landing page with product overview and calls to action |
-| `/login`, `/register` | Account access screens with inline validation and password strength feedback |
+| `/login`, `/register` | Account access screens with inline validation and password-strength feedback |
 | `/app` | Authenticated overview: health banner, stats, 24-hour chart, enclosure cards, alerts and activity |
-| `/app/nodes` | Searchable enclosure list, status filters, target health and node registration |
-| `/app/nodes/{id}` | Per-node telemetry, hourly/daily history, diagnostics, edit/delete and node alerts |
+| `/app/nodes` | Searchable enclosure list, status filters, target health and enclosure registration |
+| `/app/nodes/{id}` | Per-enclosure telemetry, hourly/daily history, diagnostics, edit/delete and enclosure alerts |
 | `/app/alerts` | Create, edit, pause and delete threshold alerts |
 | `/app/profile` | Account settings, sign out and account deletion |
 
 The dashboard talks to the existing REST API with the JWT stored in `localStorage`, so every write is still authorised by the backend. If a token expires, the client clears the session and redirects to `/login` with a return path. The light/dark theme is remembered per browser.
 
-Each enclosure can use one of 55 species presets or custom temperature, humidity and pressure ranges. Those ranges drive the main health banner, the “In target” stat and the target status shown on every enclosure card, so the dashboard leads with husbandry health rather than raw charts.
+Each enclosure can use one of 55 species presets or custom temperature, humidity and pressure ranges. Those ranges drive the main health banner, the "in target" stat and the target status shown on every enclosure card, so the dashboard leads with husbandry health rather than raw charts.
 
 ### Demo mode
 
-Set `DEMO_MODE_KEY` to a private value to let the host show the dashboard without a real account. Visiting `/demo?key=<value>` issues a signed 8-hour HttpOnly `viq_demo` cookie and redirects to `/app`, where readings, nodes and alerts are generated locally by `static/js/demo-data.js` and no changes touch the database. A banner in the app and an **Exit demo** button (which clears the cookie via `/demo/exit`) make the mode obvious. Leaving `DEMO_MODE_KEY` unset keeps `/demo` returning 404.
+Set `DEMO_MODE_KEY` to a private value to let the host show the dashboard without a real account. Visiting `/demo?key=<value>` issues a signed 8-hour HttpOnly `viq_demo` cookie and redirects to `/app`, where readings, enclosures and alerts are generated locally by `static/js/demo-data.js` and no changes touch the database. A banner in the app and an **Exit demo** button (which clears the cookie via `/demo/exit`) make the mode obvious. Leaving `DEMO_MODE_KEY` unset keeps `/demo` returning 404.
 
 ---
 
 ## Security Implementation
 
-- **Authentication and Authorization:** Users register with an email and password, and receive a 24-hour JWT (HS256) on login. Passwords are hashed with bcrypt. Protected routes resolve the current user through the `get_current_user` dependency, and ownership is enforced either by comparing the user id inside the token with the record owner or through the `require_self` dependency.
-- **Data in Transit:** The Raspberry Pi can publish to Mosquitto over TLS on port 8883 using a Let's Encrypt certificate, and web traffic is served over HTTPS with a custom domain.
-- **Data at Rest:** Database credentials, the JWT signing key, and broker settings are read exclusively from environment variables. No secrets are committed to the repository.
-- **Input Validation:** Incoming payloads and user input are validated with Pydantic models before they reach the database. Invalid requests return `422`; API errors return JSON, while page routes render an HTML error page.
-- **Database Isolation:** Direct database access is limited to the backend modules through SQLAlchemy ORM.
-- **Server Hardening:** The production server runs with non-default settings and the broker certificate is verified against the system CA store.
+- **Authentication and authorisation:** users register with an email and password, and receive a 24-hour JWT (HS256) on login. Passwords are hashed with bcrypt. Protected routes resolve the current user through the `get_current_user` dependency, and ownership is enforced either by comparing the user id inside the token with the record owner or through the `require_self` dependency.
+- **Data in transit:** the Raspberry Pi publishes to Mosquitto over TLS on port 8883 using a Let's Encrypt certificate, and web traffic is served over HTTPS with a custom domain. The broker verifies the certificate hostname against the system CA store on both the node and the backend.
+- **Data at rest:** database credentials, the JWT signing key, broker credentials and node tokens are read exclusively from environment variables. No secrets are committed to the repository; `.env` is gitignored and history is clean.
+- **Input validation:** incoming payloads and user input are validated with Pydantic models before they reach the database. Invalid requests return `422`; API errors return JSON, while page routes render an HTML error page.
+- **Database isolation:** direct database access is limited to the backend modules through the SQLAlchemy ORM.
+- **Server hardening:** the production server runs with non-default settings, the broker certificate is verified against the system CA store, and the API binds to loopback behind a TLS-terminating reverse proxy.
 
 See [Project Status and Known Issues](#project-status-and-known-issues) for the remaining hardening work.
 
@@ -139,7 +142,7 @@ See [Project Status and Known Issues](#project-status-and-known-issues) for the 
 | Styling | Tailwind CSS 4, daisyUI 5, custom CSS, Inter and Plus Jakarta Sans |
 | Auth | bcrypt, PyJWT |
 | Packaging | uv |
-| Containerization | Docker, Docker Compose |
+| Containerisation | Docker, Docker Compose |
 | Testing | pytest, FastAPI TestClient |
 | Version control | Git and GitHub |
 
@@ -166,6 +169,7 @@ See [Project Status and Known Issues](#project-status-and-known-issues) for the 
 ├── schemas.py              # Pydantic request/response schemas
 ├── database.py             # Async engine, session factory and Base
 ├── mqtt_listener.py        # Mosquitto subscriber and telemetry ingestion
+├── node_watchdog.py        # Reconciliation of enclosure status from reading freshness
 ├── hourly_summary.py       # Hourly aggregation job
 ├── mosquitto.conf          # Local broker configuration
 ├── mosquitto-tls.conf      # TLS listener configuration for the server
@@ -184,16 +188,16 @@ See [Project Status and Known Issues](#project-status-and-known-issues) for the 
 
 ## Database Schema Overview
 
-The backend uses a relational schema with seven tables:
+The backend uses a relational schema with six tables:
 
 | Table | Purpose |
 |---|---|
 | `user` | Account details, bcrypt password hash, role and creation timestamp. |
-| `node` | Registered enclosure nodes, ownership, coordinates, location name, status and `last_seen`. |
-| `weather_reading` | Raw time-series samples (temperature, humidity, pressure, motion detection) linked to a node. |
-| `hourly_weather_summary` | Per-node hourly averages, motion count, temperature min/max and reading count, unique per node and hour. |
-| `node_diagnostic` | Hardware health: uptime, Wi-Fi state and flags for the DHT22, pressure, PIR and GPS sensors. |
-| `alert` | User-defined thresholds (`>`, `<`, `>=`, `<=`, `==`) on a measurement for a node. |
+| `node` | Registered enclosures, ownership, coordinates, location name, status and `last_seen`. |
+| `weather_reading` | Raw time-series samples (temperature, humidity, pressure, motion detection) linked to an enclosure. |
+| `hourly_weather_summary` | Per-enclosure hourly averages, motion count, temperature min/max and reading count, unique per enclosure and hour. |
+| `node_diagnostic` | Hardware health: uptime and flags for the DHT22, pressure and PIR sensors. |
+| `alert` | User-defined thresholds (`>`, `<`, `>=`, `<=`, `==`) on a measurement for an enclosure. |
 
 The full DDL is in `database/schema.sql`. Tables are also created automatically by SQLAlchemy on startup (`Base.metadata.create_all`). Because `create_all` does not alter existing tables, databases created before the PIR switch need a manual migration:
 
@@ -217,9 +221,9 @@ ALTER TABLE node_diagnostic
 The MySQL database is backed up automatically on the Ubuntu AWS server with a Bash script and cron.
 
 - **Method:** `mysqldump --single-transaction`, compressed with gzip.
-- **Schedule:** Daily at 00:00 UTC.
+- **Schedule:** daily at 00:00 UTC.
 - **Storage:** `/home/ubuntu/db_backup/`.
-- **Retention:** Backups older than six days are removed with `find -mtime +6`.
+- **Retention:** backups older than six days are removed with `find -mtime +6`.
 - **Permissions:** `umask 077`, so only the owner can read the dump.
 - **Script:** `database/backup_vivariumiq.sh`.
 
@@ -240,7 +244,7 @@ mysql -u root -p vivariumiq_restore_test < /tmp/restore.sql
 mysql -u root -p vivariumiq_restore_test -e "SHOW TABLES"
 ```
 
-All seven tables should be present, then drop the temporary database.
+All six tables should be present, then drop the temporary database.
 
 ---
 
@@ -318,7 +322,7 @@ Set at least:
 ```bash
 DATABASE_URL=mysql+asyncmy://vivariumiq:<db-password>@localhost:3306/vivariumiq_db
 SECRET_KEY=<long random string>
-MQTT_BROKER=localhost              # or mqtt.pjmisev.com when using TLS
+MQTT_BROKER=localhost              # or the hostname on the certificate when using TLS
 MQTT_PORT=1883                     # 8883 with MQTT_TLS=true for TLS
 MQTT_TLS=false
 MQTT_CA_FILE=/etc/ssl/certs/ca-certificates.crt
@@ -363,7 +367,7 @@ docker compose -f docker-compose.prod.yml logs -f api
 docker compose -f docker-compose.prod.yml down          # stop the container
 ```
 
-Because the container uses host networking, `localhost` in `DATABASE_URL` and `MQTT_BROKER` points at the server itself, and the plain `1883` listener is fine since that traffic stays on the machine. To use the TLS listener instead, set `MQTT_TLS=true`, `MQTT_PORT=8883` and `MQTT_BROKER` to the hostname on the certificate (`mqtt.pjmisev.com`), since the certificate is verified against that hostname.
+Because the container uses host networking, `localhost` in `DATABASE_URL` and `MQTT_BROKER` points at the server itself, and the plain `1883` listener is fine since that traffic stays on the machine. To use the TLS listener instead, set `MQTT_TLS=true`, `MQTT_PORT=8883` and `MQTT_BROKER` to the hostname on the certificate, since the certificate is verified against that hostname.
 
 ### Option 2: Local development
 
@@ -393,6 +397,9 @@ Create `.env` in the project root:
 | `MQTT_PORT` | Broker port, `1883` by default, `8883` for TLS. |
 | `MQTT_TLS` | Set to `true` to connect to the broker over TLS. |
 | `MQTT_CA_FILE` | CA bundle used to verify the broker certificate. |
+| `MQTT_USERNAME`, `MQTT_PASSWORD` | Broker credentials for the listener. Set these once the broker requires authentication. |
+| `NODE_OFFLINE_TIMEOUT_SECONDS` | How long an enclosure may go without a reading before the watchdog marks it `offline` (default `300`). |
+| `NODE_OFFLINE_CHECK_INTERVAL_SECONDS` | How often the watchdog reconciles enclosure status (default `30`). |
 | `MARIADB_PASSWORD` | Docker Compose only: password for the `vivariumiq` database user. |
 | `MARIADB_ROOT_PASSWORD` | Docker Compose only: MariaDB root password. |
 
@@ -472,7 +479,7 @@ The dependency decodes the token, loads the matching user and passes it to the e
 
 ### Which endpoints need a token
 
-Weather data is public. Anything that creates or changes user-owned data requires a Bearer token.
+Telemetry is public so anyone can view enclosure data without an account. Anything that creates or changes user-owned data requires a Bearer token.
 
 | Endpoints | Requirements |
 |---|---|
@@ -481,13 +488,12 @@ Weather data is public. Anything that creates or changes user-owned data require
 | `GET /api/readings`, `GET /api/reading/{reading_id}` | Public |
 | `GET /api/diagnostics`, `GET /api/diagnostics/{diagnostic_id}` | Public |
 | `GET /api/nodes/{node_id}/summaries/hourly`, `/daily` | Public |
-| `GET /api/users`, `GET /api/user/{user_id}` | Public |
 | `GET /api/auth/me` | Token |
-| `POST /api/node` | Token; the node is owned by the logged-in user |
-| `PATCH /api/node/{node_id}`, `DELETE /api/node/{node_id}` | Token; node owner only |
-| `POST /api/node/{node_id}/reading` | Token; node owner only |
-| `POST /api/node/{node_id}/diagnostic` | Token; node owner only |
-| `POST /api/node/{node_id}/heartbeat` | Token; node owner only |
+| `POST /api/node` | Token; the enclosure is owned by the logged-in user |
+| `PATCH /api/node/{node_id}`, `DELETE /api/node/{node_id}` | Token; enclosure owner only |
+| `POST /api/node/{node_id}/reading` | Token; enclosure owner only |
+| `POST /api/node/{node_id}/diagnostic` | Token; enclosure owner only |
+| `POST /api/node/{node_id}/heartbeat` | Token; enclosure owner only |
 | `GET /api/alerts` | Any logged-in user |
 | `POST /api/alert` | Token; the alert is owned by the logged-in user |
 | `GET /api/alert/{alert_id}`, `PATCH`, `DELETE` | Token; alert owner only |
@@ -503,17 +509,17 @@ Note for the frontend and node clients: `POST /api/node` and `POST /api/alert` t
 
 ## Enclosure Nodes and MQTT
 
-The Raspberry Pi nodes do not post telemetry through the REST API. They publish JSON messages to Mosquitto, and the backend listens on the broker and stores everything. Node registration is the only REST step, and it requires a JWT.
+The Raspberry Pi enclosures do not post telemetry through the REST API. They publish JSON messages to Mosquitto, and the backend listens on the broker and stores everything. Enclosure registration is the only REST step, and it requires a JWT.
 
 ### Topics
 
 | Topic | Payload | Stored as |
 |---|---|---|
 | `vivariumiq/<node_id>/reading` | `temperature`, `humidity`, `pressure`, `motion_detected`, `token` | Row in `weather_reading` |
-| `vivariumiq/<node_id>/diagnostic` | `uptime`, `wifi_connected`, sensor status flags, `token` | Row in `node_diagnostic` |
-| `vivariumiq/<node_id>/heartbeat` | `token` | Updates node `status` and `last_seen` |
+| `vivariumiq/<node_id>/diagnostic` | `uptime`, sensor status flags, `token` | Row in `node_diagnostic` |
+| `vivariumiq/<node_id>/heartbeat` | `token` | Updates enclosure `status` and `last_seen` |
 
-Every payload must contain the `token` field with the node owner's JWT. The listener checks that the token belongs to the user that registered the node; otherwise the message is ignored.
+Every payload must contain the `token` field with the enclosure owner's JWT. The listener checks that the token belongs to the user that registered the enclosure; otherwise the message is ignored.
 
 Example reading payload:
 
@@ -534,16 +540,14 @@ Example diagnostic payload:
 ```json
 {
   "uptime": 86400,
-  "wifi_connected": true,
   "dht22_status": true,
   "pressure_sensor_status": true,
   "pir_status": false,
-  "gps_status": true,
   "token": "eyJhbGciOiJIUzI1NiIs..."
 }
 ```
 
-### Setting up a node
+### Setting up an enclosure
 
 1. **Start the backend stack** (database, API and broker):
 
@@ -551,7 +555,7 @@ Example diagnostic payload:
 docker compose up -d --build
 ```
 
-2. **Create a user and log in** to get the JWT the node will use:
+2. **Create a user and log in** to get the JWT the enclosure will use:
 
 ```bash
 curl -X POST http://<api-host>:8000/api/user \
@@ -565,22 +569,17 @@ curl -X POST http://<api-host>:8000/api/auth/login \
 
 Copy the `access_token` from the response.
 
-3. **On the Raspberry Pi 400**, clone the node client repository and install its sensor libraries. Configure:
+3. **On the Raspberry Pi 5**, clone the node client repository and install its sensor libraries. Configure the API URL, the broker address, the JWT and the broker credentials (see the node README for the exact keys).
 
-   - `API_URL` - the API base URL
-   - `MQTT_BROKER` - the broker address
-   - `NODE_TOKEN` - the JWT from step 2
-   - `NODE_ID` - filled in after registration
+4. **Register the enclosure** with `POST /api/node`, so a valid JWT is required. The script prints the new enclosure id; put it into the node configuration.
 
-4. **Register the node** with `POST /api/node`, so a valid JWT is required. The script prints the new node id; put it into `NODE_ID` in the publishing client.
+5. **Run the sensor loop.** Samples are published to the broker, the API stores them, and the enclosure becomes `active` at `GET /api/node/{node_id}`.
 
-5. **Run the sensor loop.** Samples are published to the broker, the API stores them, and the node becomes `active` at `GET /api/node/{node_id}`.
-
-The broker runs in Docker Compose (`docker compose up mqtt`), or on a separate machine with `mosquitto -c mosquitto.conf`. The local broker allows anonymous connections, which is why every message is still checked against the node owner's JWT by the backend.
+The broker runs in Docker Compose (`docker compose up mqtt`), or on a separate machine with `mosquitto -c mosquitto.conf`.
 
 ### MQTT over TLS
 
-By default the broker listens on port 1883 in plain text, so the JWT in every payload travels unencrypted. The production deployment adds a second TLS listener on port 8883 using the Let's Encrypt certificate already on the server, so nodes can verify it with the normal system CA store and no custom certificates are needed.
+By default the broker listens on port 1883 in plain text, so the JWT in every payload travels unencrypted. The production deployment adds a second TLS listener on port 8883 using the Let's Encrypt certificate already on the server, so enclosures can verify it with the normal system CA store and no custom certificates are needed.
 
 **On the server** (one-time setup):
 
@@ -597,13 +596,32 @@ sudo systemctl restart mosquitto
 sudo ss -tlnp | grep 8883   # should show mosquitto listening on 0.0.0.0:8883
 ```
 
-The certificate is renewed roughly every 90 days, so a deploy hook must re-copy the files and restart Mosquitto after each renewal. See the comments at the top of `mosquitto-tls.conf`. The checked-in config references the existing deployment certificate paths; update them if the deployment domain changes.
+The certificate is renewed roughly every 90 days, so a deploy hook must re-copy the files and restart Mosquitto after each renewal. See the comments at the top of `mosquitto-tls.conf`.
 
 Open port **8883** in the AWS security group, as was done for 80, 443 and 1883.
 
 **On the backend**, set `MQTT_TLS=true` in `.env`. The listener then verifies the broker certificate against the system CA store. `MQTT_BROKER` must be the real hostname, not `localhost`, because the certificate is issued for the hostname and a localhost connection fails verification. A successful connection logs `connected to mqtt broker ... over tls`.
 
-**On the node**, configure paho's `tls_set()`, use port 8883 and point `MQTT_BROKER` at the same hostname.
+**On the node**, configure paho's `tls_set()`, use port 8883 and point the broker address at the same hostname.
+
+### Broker authentication
+
+TLS protects the bytes on the wire but still lets anyone who can reach the broker publish. The broker is therefore configured to require a username and password, and an ACL restricts what each principal may do:
+
+- the **API** connects with `MQTT_USERNAME`/`MQTT_PASSWORD` and may only *read* the `vivariumiq/#` tree so it can subscribe to node messages;
+- each **enclosure** connects with its own username (its enclosure id) and password, and may only *write* inside `vivariumiq/<its own id>/#`, so one enclosure cannot publish to another's topic.
+
+This is enforced at the broker by `allow_anonymous false`, a `password_file` and an `acl_file` (see `mosquitto-tls.conf` and the checked-in `mosquitto/acl` example). The JWT inside each payload is still checked by the backend, so the broker ACL and the application token together give defence in depth.
+
+Provision broker users on the server once:
+
+```bash
+sudo mosquitto_passwd -c /etc/mosquitto/passwd vivariumiq-api   # API listener user
+sudo mosquitto_passwd -b /etc/mosquitto/passwd 1 <node-password> # enclosure id 1
+sudo systemctl restart mosquitto
+```
+
+Then set `MQTT_USERNAME=vivariumiq-api` and `MQTT_PASSWORD=<api-password>` in the backend `.env`, and the matching `VIVARIUMIQ_MQTT_USERNAME`/`VIVARIUMIQ_MQTT_PASSWORD` on each enclosure.
 
 To confirm TLS is enforced, a plain connection to 8883 must fail while one with the CA file succeeds:
 
@@ -614,6 +632,7 @@ mosquitto_pub -h <broker-host> -p 8883 -t "vivariumiq/test/heartbeat" -m '{}'
 # Should succeed
 mosquitto_pub -h <broker-host> -p 8883 \
   --cafile /etc/ssl/certs/ca-certificates.crt \
+  -u 1 -P <node-password> \
   -t "vivariumiq/test/heartbeat" -m '{}'
 ```
 
@@ -621,19 +640,21 @@ Port 1883 stays available as a fallback for the backend listener on the same mac
 
 ### Troubleshooting
 
-- **Token expired** - tokens last 24 hours. If a node stops storing readings, the backend log says `token is missing or wrong for node <id>`. Log in again and update `NODE_TOKEN`.
-- **Node not registered** - messages for unknown node ids are ignored (`node <id> does not exist`). Register the node first.
-- **Wrong node id** - `NODE_ID` must match the id returned at registration.
+- **Token expired** - tokens last 24 hours. If an enclosure stops storing readings, the backend log says `token is missing or wrong for node <id>`. Log in again and update the node token.
+- **Enclosure not registered** - messages for unknown enclosure ids are ignored (`node <id> does not exist`). Register the enclosure first.
+- **Wrong enclosure id** - the node id must match the id returned at registration.
 - **Broker unreachable** - the node client reports no connection to the broker and keeps its sensor loop running; data resumes when the broker returns.
+- **Authentication failed** - a node shows `(TLS connection to broker failed)` with `Not authorized` when its broker username/password is missing or wrong; add it to the node `.env` and the broker `password_file`.
 - **TLS certificate errors** - usually the broker is serving a stale certificate after renewal, or the client connects to `localhost`/an IP instead of the hostname on the certificate.
 
 ### Verifying it works
 
 ```bash
 # Watch the raw messages on the broker
-mosquitto_sub -h <broker-host> -t "vivariumiq/#"
+mosquitto_sub -h <broker-host> -p 8883 --cafile /etc/ssl/certs/ca-certificates.crt \
+  -u vivariumiq-api -P <api-password> -t "vivariumiq/#"
 
-# Check the node went active
+# Check the enclosure went active
 curl http://<api-host>:8000/api/node/1
 
 # Check the readings arrived
@@ -644,7 +665,7 @@ curl http://<api-host>:8000/api/readings
 
 ## Hourly and Daily Summaries
 
-`hourly_summary.py` aggregates the previous hour of raw readings per node into `hourly_weather_summary`: average temperature, humidity and pressure, total motion detections, plus minimum and maximum temperature and the reading count. Re-running the job for the same hour updates the existing row, so it is safe to repeat.
+`hourly_summary.py` aggregates the previous hour of raw readings per enclosure into `hourly_weather_summary`: average temperature, humidity and pressure, total motion detections, plus minimum and maximum temperature and the reading count. Re-running the job for the same hour updates the existing row, so it is safe to repeat.
 
 ```bash
 uv run python hourly_summary.py
@@ -665,13 +686,13 @@ The API exposes the results:
 
 ## Testing
 
-The test suite covers authentication, node ownership, reading ingestion, heartbeats and the `401`/`403` paths. It runs against an in-memory SQLite database through the async engine, so no database or broker is needed.
+The test suite covers authentication, enclosure ownership, reading ingestion, heartbeats, the watchdog and the `401`/`403` paths. It runs against an in-memory SQLite database through the async engine, so no database or broker is needed.
 
 ```bash
 uv run pytest
 ```
 
-The tests live in `tests/test_node_auth.py` and `tests/test_pages.py`, with the shared async client fixture in `tests/conftest.py`.
+The tests live in `tests/`, with the shared async client fixture in `tests/conftest.py`.
 
 ---
 
@@ -680,25 +701,25 @@ The tests live in `tests/test_node_auth.py` and `tests/test_pages.py`, with the 
 Implemented in this repository:
 
 - User registration, login, JWT authentication and ownership checks
-- Enclosure node registration and management
-- MQTT ingestion for readings, diagnostics and heartbeats, with TLS support
+- Enclosure registration and management, with species presets and environment targets
+- MQTT ingestion for readings, diagnostics and heartbeats, with TLS and broker authentication
+- Enclosure status reconciliation: a watchdog marks stale enclosures `offline`
 - Hourly aggregation and daily summary endpoints
 - Threshold alert CRUD
 - Web landing page, login/register screens and responsive app shell
 - Dashboard with health banner, microclimate chart, enclosure cards, alerts and recent activity
-- Enclosure list and per-node views for telemetry, hourly/daily history, diagnostics and alert management
+- Enclosure list and per-enclosure views for telemetry, hourly/daily history, diagnostics and alert management
 - Profile settings and account deletion
 - Light and dark themes plus HTML error pages
 - Daily database backups
 
 Not yet complete in this repository:
 
-- The biological clock/liveliness index is part of the product concept; the backend currently stores the raw signals it will use but does not compute the index yet.
-- Multi-pet profiles and actuator controls are still being built.
+- The biological clock / liveliness index is part of the product concept; the backend stores the raw signals it will use but does not compute the index yet.
+- Multi-enclosure profiles and actuator controls are still being built.
 - Actuator commands (LED and buzzer) are not exposed by the API yet.
-- The legacy bulk write endpoints `POST /api/reading`, `POST /api/diagnostics`, `PATCH`/`DELETE` on readings and diagnostics are currently unauthenticated and are not used by nodes. They should be removed or protected before production.
+- The legacy bulk write endpoints `POST /api/reading`, `POST /api/diagnostics`, `PATCH`/`DELETE` on readings and diagnostics are currently unauthenticated and are not used by enclosures. They should be removed or protected before production.
 - `GET /api/users` exposes account emails publicly and should be restricted or removed.
-- The broker allows anonymous connections. JWT verification protects data integrity, but broker-level authentication is still recommended.
 
 ---
 
