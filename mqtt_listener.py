@@ -34,6 +34,10 @@ MQTT_PORT = int(os.getenv("MQTT_PORT", "1883"))
 # and not localhost, otherwise the certificate check fails.
 MQTT_TLS = os.getenv("MQTT_TLS", "").lower() == "true"
 MQTT_CA_FILE = os.getenv("MQTT_CA_FILE", "/etc/ssl/certs/ca-certificates.crt")
+# when the broker requires authentication (allow_anonymous false), the listener
+# logs in as this user. the account only needs read access to vivariumiq/#.
+MQTT_USERNAME = os.getenv("MQTT_USERNAME")
+MQTT_PASSWORD = os.getenv("MQTT_PASSWORD")
 
 _client = None
 # the paho callbacks run in paho's own thread, so database work is handed back
@@ -156,12 +160,13 @@ def on_message(client, userdata, msg):
 
 
 def on_connect(client, userdata, flags, reason_code, properties):
+    auth = "authenticated" if MQTT_USERNAME else "anonymous"
     if reason_code == 0:
         client.subscribe("vivariumiq/#")
         if MQTT_TLS:
-            print(f"connected to mqtt broker {MQTT_BROKER}:{MQTT_PORT} over tls, listening for node messages")
+            print(f"connected to mqtt broker {MQTT_BROKER}:{MQTT_PORT} over tls ({auth}), listening for node messages")
         else:
-            print(f"connected to mqtt broker {MQTT_BROKER}:{MQTT_PORT}, listening for node messages")
+            print(f"connected to mqtt broker {MQTT_BROKER}:{MQTT_PORT} ({auth}), listening for node messages")
     else:
         print(f"mqtt connection failed: {reason_code}")
 
@@ -187,6 +192,10 @@ def start_mqtt_listener():
     _client = mqtt.Client(mqtt.CallbackAPIVersion.VERSION2)
     _client.on_connect = on_connect
     _client.on_message = on_message
+    if MQTT_USERNAME:
+        # broker-level authentication: the listener account can only subscribe,
+        # the per-node acl keeps enclosures off each other's topics
+        _client.username_pw_set(MQTT_USERNAME, MQTT_PASSWORD)
     if MQTT_TLS:
         _client.tls_set(ca_certs=MQTT_CA_FILE)
     # paho needs a loop running to handle the network traffic,

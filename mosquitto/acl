@@ -1,0 +1,18 @@
+# Access control list for the VivariumIQ broker.
+#
+# Install as /etc/mosquitto/acl and point `acl_file` at it (see
+# mosquitto-tls.conf). With allow_anonymous false, only accounts in the
+# password file may connect, and these rules decide what they can do.
+#
+# The backend listener may only read enclosure telemetry: it subscribes to
+# vivariumiq/# and never publishes. Give it a fixed account name.
+user vivariumiq-api
+topic read vivariumiq/#
+
+# Each enclosure authenticates as its own node id and may only publish inside
+# its own namespace: vivariumiq/<node_id>/... . The %u placeholder is replaced
+# with the connecting username, so node 1 can reach vivariumiq/1/# and nothing
+# else, and cannot publish readings for another enclosure. Pattern rules apply
+# to every authenticated user.
+pattern write vivariumiq/%u/#
+pattern read vivariumiq/%u/#
