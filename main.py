@@ -9,6 +9,7 @@ from starlette.exceptions import HTTPException as StarletteHTTPException
 from database import Base, engine
 from auth import is_demo_token, DEMO_COOKIE_NAME
 from mqtt_listener import start_mqtt_listener, stop_mqtt_listener
+from node_watchdog import start_node_watchdog, stop_node_watchdog
 from routers import (
     alerts,
     diagnostics,
@@ -28,8 +29,10 @@ async def lifespan(app: FastAPI):
     async with engine.begin() as connection:
         await connection.run_sync(Base.metadata.create_all)
     start_mqtt_listener()
+    start_node_watchdog()
     yield
     stop_mqtt_listener()
+    await stop_node_watchdog()
 
 
 app = FastAPI(lifespan=lifespan)
