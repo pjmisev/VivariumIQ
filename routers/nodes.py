@@ -38,8 +38,12 @@ def _resolve_target_values(payload: NodeTargetsInput, existing: models.NodeTarge
 
 
 @router.get("/api/nodes", response_model=list[NodeResponse])
-async def get_nodes(db: SessionDep):
-    result = await db.execute(select(models.Node).options(selectinload(models.Node.targets)))
+async def get_nodes(current_user: CurrentUserDep, db: SessionDep):
+    result = await db.execute(
+        select(models.Node)
+        .where(models.Node.user_id == current_user.user_id)
+        .options(selectinload(models.Node.targets))
+    )
     return result.scalars().all()
 
 
@@ -69,16 +73,18 @@ async def create_node(node: NodeCreate, current_user: CurrentUserDep, db: Sessio
 
 
 @router.get("/api/node/{node_id}", response_model=NodeResponse)
-async def get_node(node_id: int, db: SessionDep):
+async def get_node(node_id: int, current_user: CurrentUserDep, db: SessionDep):
     result = await db.execute(
         select(models.Node)
         .where(models.Node.node_id == node_id)
         .options(selectinload(models.Node.targets))
     )
     node = result.scalars().first()
-    if node:
-        return node
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+    if not node:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+    if node.user_id != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to view this node")
+    return node
 
 
 @router.patch("/api/node/{node_id}", response_model=NodeResponse)
@@ -121,7 +127,7 @@ async def delete_node(node_id: int, current_user: CurrentUserDep, db: SessionDep
 
 
 @router.get("/api/node/{node_id}/targets", response_model=NodeTargetsResponse)
-async def get_node_targets(node_id: int, db: SessionDep):
+async def get_node_targets(node_id: int, current_user: CurrentUserDep, db: SessionDep):
     result = await db.execute(
         select(models.Node)
         .where(models.Node.node_id == node_id)
@@ -130,6 +136,8 @@ async def get_node_targets(node_id: int, db: SessionDep):
     node = result.scalars().first()
     if not node:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+    if node.user_id != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to view this node")
     if node.targets is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node targets not found")
     return node.targets

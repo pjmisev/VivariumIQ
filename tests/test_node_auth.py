@@ -15,6 +15,19 @@ async def register_and_login(client: AsyncClient) -> str:
     return response.json()["access_token"]
 
 
+async def create_other_user_token(client: AsyncClient) -> str:
+    await client.post(
+        "/api/user",
+        json={"username": "raivis", "email": "raivis@example.com", "password": "S3curePass!"},
+    )
+    response = await client.post(
+        "/api/auth/login",
+        json={"email": "raivis@example.com", "password": "S3curePass!"},
+    )
+    assert response.status_code == 200
+    return response.json()["access_token"]
+
+
 async def test_create_node_requires_token(client):
     response = await client.post("/api/node", json={"node_name": "Pi 5"})
     assert response.status_code == 401
@@ -51,20 +64,17 @@ async def test_ingest_reading_requires_token(client):
 
 async def test_ingest_reading_with_token(client):
     token = await register_and_login(client)
-    response = await client.post(
-        "/api/node",
-        json={"node_name": "Pi 5"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    headers = {"Authorization": f"Bearer {token}"}
+    response = await client.post("/api/node", json={"node_name": "Pi 5"}, headers=headers)
     node_id = response.json()["node_id"]
     response = await client.post(
         f"/api/node/{node_id}/reading",
         json={"temperature": 21.5, "humidity": 48.0, "pressure": 1013.2, "motion_detected": True},
-        headers={"Authorization": f"Bearer {token}"},
+        headers=headers,
     )
     assert response.status_code == 201
     assert response.json()["node_id"] == node_id
-    node = (await client.get(f"/api/node/{node_id}")).json()
+    node = (await client.get(f"/api/node/{node_id}", headers=headers)).json()
     assert node["status"] == "active"
 
 
@@ -76,16 +86,7 @@ async def test_ingest_reading_for_other_users_node(client):
         headers={"Authorization": f"Bearer {token}"},
     )
     node_id = response.json()["node_id"]
-    await client.post(
-        "/api/user",
-        json={"username": "raivis", "email": "raivis@example.com", "password": "S3curePass!"},
-    )
-    other_token = (
-        await client.post(
-            "/api/auth/login",
-            json={"email": "raivis@example.com", "password": "S3curePass!"},
-        )
-    ).json()["access_token"]
+    other_token = await create_other_user_token(client)
     response = await client.post(
         f"/api/node/{node_id}/reading",
         json={"temperature": 21.5},
@@ -96,16 +97,10 @@ async def test_ingest_reading_for_other_users_node(client):
 
 async def test_heartbeat_updates_last_seen(client):
     token = await register_and_login(client)
-    response = await client.post(
-        "/api/node",
-        json={"node_name": "Pi 5"},
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    headers = {"Authorization": f"Bearer {token}"}
+    response = await client.post("/api/node", json={"node_name": "Pi 5"}, headers=headers)
     node_id = response.json()["node_id"]
-    response = await client.post(
-        f"/api/node/{node_id}/heartbeat",
-        headers={"Authorization": f"Bearer {token}"},
-    )
+    response = await client.post(f"/api/node/{node_id}/heartbeat", headers=headers)
     assert response.status_code == 200
     body = response.json()
     assert body["status"] == "active"
@@ -135,16 +130,53 @@ async def test_readings_support_scoping_and_limit(client):
             headers=headers,
         )
 
-    response = await client.get(f"/api/readings?node_id={node_one}&limit=2")
+    response = await client.get(f"/api/readings?node_id={node_one}&limit=2", headers=headers)
     assert response.status_code == 200
     assert len(response.json()) == 2
     assert all(reading["node_id"] == node_one for reading in response.json())
 
-    response = await client.get("/api/readings?user_id=1&limit=10")
+    response = await client.get("/api/readings?limit=10", headers=headers)
     assert response.status_code == 200
     assert len(response.json()) == 5
 
-    assert (await client.get("/api/readings?limit=0")).status_code == 422
+    assert (await client.get("/api/readings?limit=0", headers=headers)).status_code == 422
+
+
+async def test_telemetry_endpoints_require_token(client):
+    # the read paths are no longer public
+    assert (await client.get("/api/nodes")).status_code == 401
+    assert (await client.get("/api/readings")).status_code == 401
+    assert (await client.get("/api/diagnostics")).status_code == 401
+    assert (await client.get("/api/node/1")).status_code == 401
+
+
+async def test_node_reads_are_scoped_to_the_owner(client):
+    token = await register_and_login(client)
+    node_id = (
+        await client.post(
+            "/api/node",
+            json={"node_name": "Pi 5"},
+            headers={"Authorization": f"Bearer {token}"},
+        )
+    ).json()["node_id"]
+
+    other_token = await create_other_user_token(client)
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+
+    # the other account cannot see or read this node
+    assert (await client.get(f"/api/node/{node_id}", headers=other_headers)).status_code == 403
+    assert (await client.get(f"/api/node/{node_id}/targets", headers=other_headers)).status_code == 403
+    listed = (await client.get("/api/nodes", headers=other_headers)).json()
+    assert all(item["node_id"] != node_id for item in listed)
+    # readings are filtered to the caller's nodes, so nothing leaks
+    assert (await client.get("/api/readings", headers=other_headers)).json() == []
+
+
+async def test_legacy_telemetry_write_endpoints_are_removed(client):
+    # the unused bulk write endpoints were deleted to close the unauthenticated
+    # write path; only the node-scoped ingestion endpoints remain
+    assert (await client.post("/api/reading", json={})).status_code in (404, 405)
+    assert (await client.post("/api/diagnostics", json={})).status_code in (404, 405)
 
 
 async def test_demo_mode_activation(client, monkeypatch):
@@ -190,16 +222,16 @@ async def test_diagnostics_support_scoping_and_limit(client):
         headers=headers,
     )
 
-    response = await client.get(f"/api/diagnostics?node_id={node_one}&limit=1")
+    response = await client.get(f"/api/diagnostics?node_id={node_one}&limit=1", headers=headers)
     assert response.status_code == 200
     assert len(response.json()) == 1
     assert response.json()[0]["node_id"] == node_one
 
-    response = await client.get("/api/diagnostics?user_id=1&limit=10")
+    response = await client.get("/api/diagnostics?limit=10", headers=headers)
     assert response.status_code == 200
     assert len(response.json()) == 3
 
-    assert (await client.get("/api/diagnostics?limit=0")).status_code == 422
+    assert (await client.get("/api/diagnostics?limit=0", headers=headers)).status_code == 422
 
 
 async def test_node_targets_from_preset_and_crud(client):
@@ -225,7 +257,7 @@ async def test_node_targets_from_preset_and_crud(client):
     assert float(targets["pressure_min"]) == 990
     assert float(targets["pressure_max"]) == 1030
 
-    listed = (await client.get("/api/nodes")).json()
+    listed = (await client.get("/api/nodes", headers=headers)).json()
     listed_node = next(item for item in listed if item["node_id"] == node_id)
     assert listed_node["targets"]["preset_name"] == "Bearded Dragon"
 
@@ -247,16 +279,16 @@ async def test_node_targets_from_preset_and_crud(client):
     assert float(updated["temperature_max"]) == 30
     assert float(updated["pressure_max"]) == 1025
 
-    persisted = (await client.get(f"/api/node/{node_id}/targets")).json()
+    persisted = (await client.get(f"/api/node/{node_id}/targets", headers=headers)).json()
     assert float(persisted["temperature_min"]) == 26
 
     response = await client.delete(f"/api/node/{node_id}/targets", headers=headers)
     assert response.status_code == 204
-    assert (await client.get(f"/api/node/{node_id}/targets")).status_code == 404
-    assert (await client.get(f"/api/node/{node_id}")).json()["targets"] is None
+    assert (await client.get(f"/api/node/{node_id}/targets", headers=headers)).status_code == 404
+    assert (await client.get(f"/api/node/{node_id}", headers=headers)).json()["targets"] is None
 
 
-async def test_species_presets_endpoint(client):
+async def test_species_presets_endpoint_is_public(client):
     response = await client.get("/api/species-presets")
     assert response.status_code == 200
     presets = response.json()

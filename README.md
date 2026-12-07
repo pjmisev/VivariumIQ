@@ -482,15 +482,16 @@ The dependency decodes the token, loads the matching user and passes it to the e
 
 ### Which endpoints need a token
 
-Telemetry is public so anyone can view enclosure data without an account. Anything that creates or changes user-owned data requires a Bearer token.
+All telemetry endpoints require a Bearer token and only return data for the enclosures owned by the logged-in account. Account creation, login and the static species presets are the only public routes.
 
 | Endpoints | Requirements |
 |---|---|
 | `POST /api/user`, `POST /api/auth/login` | Public |
-| `GET /api/nodes`, `GET /api/node/{node_id}` | Public |
-| `GET /api/readings`, `GET /api/reading/{reading_id}` | Public |
-| `GET /api/diagnostics`, `GET /api/diagnostics/{diagnostic_id}` | Public |
-| `GET /api/nodes/{node_id}/summaries/hourly`, `/daily` | Public |
+| `GET /api/species-presets` | Public |
+| `GET /api/nodes`, `GET /api/node/{node_id}` | Token; only the caller's enclosures |
+| `GET /api/readings`, `GET /api/reading/{reading_id}` | Token; only the caller's enclosures |
+| `GET /api/diagnostics`, `GET /api/diagnostics/{diagnostic_id}` | Token; only the caller's enclosures |
+| `GET /api/nodes/{node_id}/summaries/hourly`, `/daily` | Token; enclosure owner only |
 | `GET /api/auth/me` | Token |
 | `POST /api/node` | Token; the enclosure is owned by the logged-in user |
 | `PATCH /api/node/{node_id}`, `DELETE /api/node/{node_id}` | Token; enclosure owner only |
