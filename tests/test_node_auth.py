@@ -303,3 +303,44 @@ async def test_species_presets_endpoint_is_public(client):
     assert bearded["temperature_max"] == 38
     assert bearded["pressure_min"] == 990
     assert bearded["pressure_max"] == 1030
+
+
+async def test_user_directory_is_not_public(client):
+    # GET /api/users was removed and the single-user read is owner-only
+    assert (await client.get("/api/users")).status_code in (404, 405)
+    assert (await client.get("/api/user/1")).status_code == 401
+
+
+async def test_user_read_requires_self(client):
+    token = await register_and_login(client)
+    other_token = await create_other_user_token(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+
+    assert (await client.get("/api/user/1", headers=headers)).status_code == 200
+    assert (await client.get("/api/user/1", headers=other_headers)).status_code == 403
+    assert (await client.get("/api/user/2", headers=headers)).status_code == 403
+
+
+async def test_alerts_are_scoped_to_the_owner(client):
+    token = await register_and_login(client)
+    headers = {"Authorization": f"Bearer {token}"}
+    node_id = (
+        await client.post("/api/node", json={"node_name": "Pi 5"}, headers=headers)
+    ).json()["node_id"]
+    created = await client.post(
+        "/api/alert",
+        json={
+            "node_id": node_id,
+            "measurement_type": "temperature",
+            "comparison_operator": ">",
+            "threshold_value": 30,
+        },
+        headers=headers,
+    )
+    assert created.status_code == 201
+    assert len((await client.get("/api/alerts", headers=headers)).json()) == 1
+
+    other_token = await create_other_user_token(client)
+    other_headers = {"Authorization": f"Bearer {other_token}"}
+    assert (await client.get("/api/alerts", headers=other_headers)).json() == []

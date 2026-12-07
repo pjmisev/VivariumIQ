@@ -498,7 +498,8 @@ All telemetry endpoints require a Bearer token and only return data for the encl
 | `POST /api/node/{node_id}/reading` | Token; enclosure owner only |
 | `POST /api/node/{node_id}/diagnostic` | Token; enclosure owner only |
 | `POST /api/node/{node_id}/heartbeat` | Token; enclosure owner only |
-| `GET /api/alerts` | Any logged-in user |
+| `GET /api/alerts` | Token; only the caller's alerts |
+| `GET /api/user/{user_id}` | Token; the account owner only |
 | `POST /api/alert` | Token; the alert is owned by the logged-in user |
 | `GET /api/alert/{alert_id}`, `PATCH`, `DELETE` | Token; alert owner only |
 
@@ -722,8 +723,6 @@ Not yet complete in this repository:
 - The biological clock / liveliness index is part of the product concept; the backend stores the raw signals it will use but does not compute the index yet.
 - Multi-enclosure profiles and actuator controls are still being built.
 - Actuator commands (LED and buzzer) are not exposed by the API yet.
-- The legacy bulk write endpoints `POST /api/reading`, `POST /api/diagnostics`, `PATCH`/`DELETE` on readings and diagnostics are currently unauthenticated and are not used by enclosures. They should be removed or protected before production.
-- `GET /api/users` exposes account emails publicly and should be restricted or removed.
 
 ---
 

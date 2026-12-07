@@ -26,19 +26,9 @@ async def create_user(user: UserCreate, db: SessionDep):
     return new_user
 
 
-@router.get("/api/users", response_model=list[UserResponse])
-async def get_users(db: SessionDep):
-    result = await db.execute(select(models.User))
-    return result.scalars().all()
-
-
 @router.get("/api/user/{user_id}", response_model=UserResponse)
-async def get_user(user_id: int, db: SessionDep):
-    result = await db.execute(select(models.User).where(models.User.user_id == user_id))
-    user = result.scalars().first()
-    if user:
-        return user
-    raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="User not found")
+async def get_user(user_id: int, current_user: Annotated[models.User, Depends(require_self)]):
+    return current_user
 
 
 @router.patch("/api/user/{user_id}", response_model=UserResponse)

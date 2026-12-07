@@ -10,7 +10,9 @@ router = APIRouter()
 
 @router.get("/api/alerts", response_model=list[AlertResponse])
 async def get_alerts(current_user: CurrentUserDep, db: SessionDep):
-    result = await db.execute(select(models.Alert))
+    result = await db.execute(
+        select(models.Alert).where(models.Alert.user_id == current_user.user_id)
+    )
     return result.scalars().all()
 
 
