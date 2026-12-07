@@ -1,6 +1,6 @@
 # VivariumIQ
 
-VivariumIQ is a full-stack IoT remote monitoring and behavioural tracking system for exotic pet enclosures. A Raspberry Pi 5 with a small sensor array continuously measures the enclosure microclimate, atmospheric pressure and animal activity; the telemetry streams over an MQTT publish/subscribe broker to a cloud-hosted FastAPI backend, which validates and stores it, builds hourly and daily summaries, and serves a web dashboard and REST API.
+VivariumIQ is a full-stack IoT remote monitoring and behavioural tracking system for exotic pet enclosures. A Raspberry Pi 400 with a small sensor array continuously measures the enclosure microclimate, atmospheric pressure and animal activity; the telemetry streams over an MQTT publish/subscribe broker to a cloud-hosted FastAPI backend, which validates and stores it, builds hourly and daily summaries, and serves a web dashboard and REST API.
 
 VivariumIQ watches the environment inside a vivarium, not the weather outside it. The same sensors that a weather station would use (temperature, humidity and pressure) are read here to keep an animal's habitat inside safe ranges, and a PIR sensor turns movement into activity and intrusion events. Everything is scoped to an enclosure that belongs to a user account.
 
@@ -32,7 +32,7 @@ This repository contains the backend API, the MQTT ingestion service and the web
 
 ## System Architecture and Hardware
 
-**Controller:** Raspberry Pi 5 in a custom 3D-printed enclosure.
+**Controller:** Raspberry Pi 400 in a custom 3D-printed enclosure.
 
 **Sensor array:**
 
@@ -68,7 +68,7 @@ The node talks to the backend over two transports: REST over HTTPS to log in, re
 ## How It Works
 
 ```
-Raspberry Pi 5 (enclosure node)          Mosquitto broker          VivariumIQ API
+Raspberry Pi 400 (enclosure node)          Mosquitto broker          VivariumIQ API
 ┌──────────────────────────┐            ┌──────────────┐         ┌────────────────────┐
 │ DHT22 / BMP280 / PIR      │            │              │         │  mqtt_listener.py  │
 │ sensor loop publishes     │ ─────────▶ │  vivariumiq/ │ ──────▶ │  verifies the JWT, │
@@ -569,7 +569,7 @@ curl -X POST http://<api-host>:8000/api/auth/login \
 
 Copy the `access_token` from the response.
 
-3. **On the Raspberry Pi 5**, clone the node client repository and install its sensor libraries. Configure the API URL, the broker address, the JWT and the broker credentials (see the node README for the exact keys).
+3. **On the Raspberry Pi 400**, clone the node client repository and install its sensor libraries. Configure the API URL, the broker address, the JWT and the broker credentials (see the node README for the exact keys).
 
 4. **Register the enclosure** with `POST /api/node`, so a valid JWT is required. The script prints the new enclosure id; put it into the node configuration.
 
