@@ -2,7 +2,7 @@ import asyncio
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from database import SessionLocal
-from models import WeatherReading, HourlyWeatherSummary
+from models import WeatherReading, HourlySummary
 
 async def calculate_hourly_summary():
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
@@ -31,14 +31,14 @@ async def calculate_hourly_summary():
         for row in results:
             existing = (
                 await db.execute(
-                    select(HourlyWeatherSummary).where(
-                        HourlyWeatherSummary.node_id == row[0],
-                        HourlyWeatherSummary.hour_start == previous_hour.replace(tzinfo=None),
+                    select(HourlySummary).where(
+                        HourlySummary.node_id == row[0],
+                        HourlySummary.hour_start == previous_hour.replace(tzinfo=None),
                     )
                 )
             ).scalars().first()
             if existing is None:
-                existing = HourlyWeatherSummary(
+                existing = HourlySummary(
                     node_id=row[0],
                     hour_start=previous_hour.replace(tzinfo=None),
                 )

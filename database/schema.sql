@@ -33,7 +33,7 @@ CREATE TABLE IF NOT EXISTS weather_reading (
     FOREIGN KEY (node_id) REFERENCES node(node_id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS hourly_weather_summary (
+CREATE TABLE IF NOT EXISTS hourly_summary (
     summary_id BIGINT AUTO_INCREMENT PRIMARY KEY,
     node_id INT NOT NULL,
     hour_start DATETIME NOT NULL,

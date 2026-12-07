@@ -195,18 +195,21 @@ The backend uses a relational schema with six tables:
 | `user` | Account details, bcrypt password hash, role and creation timestamp. |
 | `node` | Registered enclosures, ownership, coordinates, location name, status and `last_seen`. |
 | `weather_reading` | Raw time-series samples (temperature, humidity, pressure, motion detection) linked to an enclosure. |
-| `hourly_weather_summary` | Per-enclosure hourly averages, motion count, temperature min/max and reading count, unique per enclosure and hour. |
+| `hourly_summary` | Per-enclosure hourly averages, motion count, temperature min/max and reading count, unique per enclosure and hour. |
 | `node_diagnostic` | Hardware health: uptime and flags for the DHT22, pressure and PIR sensors. |
 | `alert` | User-defined thresholds (`>`, `<`, `>=`, `<=`, `==`) on a measurement for an enclosure. |
 
 The full DDL is in `database/schema.sql`. Tables are also created automatically by SQLAlchemy on startup (`Base.metadata.create_all`). Because `create_all` does not alter existing tables, databases created before the PIR switch need a manual migration:
 
 ```sql
+-- older databases created before the summary table was renamed
+RENAME TABLE hourly_weather_summary TO hourly_summary;
+
 ALTER TABLE weather_reading
     DROP COLUMN light_level,
     ADD COLUMN motion_detected BOOLEAN;
 
-ALTER TABLE hourly_weather_summary
+ALTER TABLE hourly_summary
     DROP COLUMN avg_light_level,
     ADD COLUMN motion_count INT NOT NULL DEFAULT 0;
 
@@ -665,7 +668,7 @@ curl http://<api-host>:8000/api/readings
 
 ## Hourly and Daily Summaries
 
-`hourly_summary.py` aggregates the previous hour of raw readings per enclosure into `hourly_weather_summary`: average temperature, humidity and pressure, total motion detections, plus minimum and maximum temperature and the reading count. Re-running the job for the same hour updates the existing row, so it is safe to repeat.
+`hourly_summary.py` aggregates the previous hour of raw readings per enclosure into `hourly_summary`: average temperature, humidity and pressure, total motion detections, plus minimum and maximum temperature and the reading count. Re-running the job for the same hour updates the existing row, so it is safe to repeat.
 
 ```bash
 uv run python hourly_summary.py

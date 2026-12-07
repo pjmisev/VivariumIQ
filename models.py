@@ -70,8 +70,8 @@ class WeatherReading(Base):
     recorded_at: Mapped[datetime] = mapped_column(
         DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
 
-class HourlyWeatherSummary(Base):
-    __tablename__ = "hourly_weather_summary"
+class HourlySummary(Base):
+    __tablename__ = "hourly_summary"
     summary_id: Mapped[int] = mapped_column(
         BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     node_id: Mapped[int] = mapped_column(
