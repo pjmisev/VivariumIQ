@@ -34,6 +34,8 @@ This repository contains the backend API, the MQTT ingestion service and the web
 
 ## System Architecture and Hardware
 
+See [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) for the full system architecture diagram and the data-at-rest / data-in-transit security map.
+
 **Controller:** Raspberry Pi 400 in a custom 3D-printed enclosure.
 
 **Sensor array:**
