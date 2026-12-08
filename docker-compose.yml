@@ -40,6 +40,8 @@ services:
       MQTT_TLS: "false"
       MQTT_USERNAME: ${MQTT_USERNAME:-}
       MQTT_PASSWORD: ${MQTT_PASSWORD:-}
+      MQTT_DEVICE_USERNAME: ${MQTT_DEVICE_USERNAME:-vivariumiq-node}
+      MQTT_DEVICE_PASSWORD: ${MQTT_DEVICE_PASSWORD:-}
     ports:
       - "127.0.0.1:8000:8000"
     depends_on:

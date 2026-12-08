@@ -580,7 +580,7 @@ curl -X POST http://<api-host>:8000/api/auth/login \
 
 Copy the `access_token` from the response.
 
-3. **On the Raspberry Pi 400**, clone the node client repository and install its sensor libraries. Configure the API URL, the broker address, the JWT and the broker credentials (see the node README for the exact keys).
+3. **On the Raspberry Pi 400**, clone the node client repository and install its sensor libraries. Set the API URL and broker address; the setup script fetches the JWT and broker credentials for you (see the node README).
 
 4. **Register the enclosure** with `POST /api/node`, so a valid JWT is required. The script prints the new enclosure id; put it into the node configuration.
 
@@ -620,19 +620,21 @@ Open port **8883** in the AWS security group, as was done for 80, 443 and 1883.
 TLS protects the bytes on the wire but still lets anyone who can reach the broker publish. The broker is therefore configured to require a username and password, and an ACL restricts what each principal may do:
 
 - the **API** connects with `MQTT_USERNAME`/`MQTT_PASSWORD` and may only *read* the `vivariumiq/#` tree so it can subscribe to node messages;
-- each **enclosure** connects with its own username (its enclosure id) and password, and may only *write* inside `vivariumiq/<its own id>/#`, so one enclosure cannot publish to another's topic.
+- the **enclosures** share one publish-only account (`MQTT_DEVICE_USERNAME`) and may only *write* to `vivariumiq/#`. The JWT inside each payload is still checked against the node owner, so a device cannot inject data for an enclosure it does not own.
 
-This is enforced at the broker by `allow_anonymous false`, a `password_file` and an `acl_file` (see `mosquitto-tls.conf` and the checked-in `mosquitto/acl` example). The JWT inside each payload is still checked by the backend, so the broker ACL and the application token together give defence in depth.
+This is enforced at the broker by `allow_anonymous false`, a `password_file` and an `acl_file` (see `mosquitto-tls.conf` and the checked-in `mosquitto/acl` example).
 
-Provision broker users on the server once (or use `scripts/provision_broker_user.sh`, which does the same and restarts the broker):
+Provision the two accounts on the server once (or use `scripts/provision_broker_user.sh`, which does the same and restarts the broker):
 
 ```bash
-sudo mosquitto_passwd -c /etc/mosquitto/passwd vivariumiq-api   # API listener user
-sudo mosquitto_passwd -b /etc/mosquitto/passwd 1 <node-password> # enclosure id 1
+sudo mosquitto_passwd -c /etc/mosquitto/passwd vivariumiq-api                      # API listener user
+sudo mosquitto_passwd -b /etc/mosquitto/passwd vivariumiq-node <device-password>   # enclosure publish user
 sudo systemctl restart mosquitto
 ```
 
-Then set `MQTT_USERNAME=vivariumiq-api` and `MQTT_PASSWORD=<api-password>` in the backend `.env`, and the matching `VIVARIUMIQ_MQTT_USERNAME`/`VIVARIUMIQ_MQTT_PASSWORD` on each enclosure.
+Set `MQTT_USERNAME=vivariumiq-api`/`MQTT_PASSWORD=<api-password>` and `MQTT_DEVICE_USERNAME=vivariumiq-node`/`MQTT_DEVICE_PASSWORD=<device-password>` in the backend `.env`.
+
+Node setup is automatic: after registering, the node calls `GET /api/node/{id}/mqtt` with its JWT and the API returns the shared publish credentials, which `setup_node.py` writes to `.env`. No manual step is needed per enclosure.
 
 To confirm TLS is enforced, a plain connection to 8883 must fail while one with the CA file succeeds:
 
@@ -643,7 +645,7 @@ mosquitto_pub -h <broker-host> -p 8883 -t "vivariumiq/test/heartbeat" -m '{}'
 # Should succeed
 mosquitto_pub -h <broker-host> -p 8883 \
   --cafile /etc/ssl/certs/ca-certificates.crt \
-  -u 1 -P <node-password> \
+  -u vivariumiq-node -P <device-password> \
   -t "vivariumiq/test/heartbeat" -m '{}'
 ```
 

@@ -1,3 +1,5 @@
+import os
+
 from fastapi import APIRouter, HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import selectinload
@@ -6,6 +8,7 @@ import models
 from deps import CurrentUserDep, SessionDep
 from schemas import (
     NodeCreate,
+    NodeMqttCredentials,
     NodeResponse,
     NodeTargetsInput,
     NodeTargetsResponse,
@@ -141,6 +144,32 @@ async def get_node_targets(node_id: int, current_user: CurrentUserDep, db: Sessi
     if node.targets is None:
         raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node targets not found")
     return node.targets
+
+
+@router.get("/api/node/{node_id}/mqtt", response_model=NodeMqttCredentials)
+async def get_node_mqtt_credentials(node_id: int, current_user: CurrentUserDep, db: SessionDep):
+    """Return the broker credentials for a node.
+
+    Enclosures share one publish-only broker account; the API hands it back
+    over an authenticated request so node setup needs no manual step on the
+    server. The JWT inside each published payload is still checked against the
+    node owner, so a device cannot inject data for another enclosure.
+    """
+    result = await db.execute(select(models.Node).where(models.Node.node_id == node_id))
+    node = result.scalars().first()
+    if not node:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Node not found")
+    if node.user_id != current_user.user_id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to view this node")
+
+    username = os.getenv("MQTT_DEVICE_USERNAME")
+    password = os.getenv("MQTT_DEVICE_PASSWORD")
+    if not username or not password:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Broker credentials are not configured on the server",
+        )
+    return NodeMqttCredentials(username=username, password=password)
 
 
 @router.put("/api/node/{node_id}/targets", response_model=NodeTargetsResponse)

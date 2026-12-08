@@ -109,6 +109,11 @@ class NodeResponse(NodeBase):
     targets: NodeTargetsResponse | None = None
 
 
+class NodeMqttCredentials(BaseModel):
+    username: str
+    password: str
+
+
 class SpeciesPresetResponse(BaseModel):
     key: str
     name: str
