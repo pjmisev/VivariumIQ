@@ -37,7 +37,7 @@ This repository contains the backend API, the MQTT ingestion service and the web
 **Sensor array:**
 
 - **DHT22** temperature and humidity sensor for the enclosure microclimate.
-- **BMP280** barometer for atmospheric pressure and slow trend analysis.
+- **QMP6988** barometer for atmospheric pressure and slow trend analysis.
 - **PIR** motion sensor for animal movement and enclosure-intrusion events.
 
 **Communication protocols:** MQTTS between the Pi and the broker, HTTPS for the web dashboard and REST API, and MQTT publish/subscribe for telemetry ingestion.
@@ -70,7 +70,7 @@ The node talks to the backend over two transports: REST over HTTPS to log in, re
 ```
 Raspberry Pi 400 (enclosure node)          Mosquitto broker          VivariumIQ API
 ┌──────────────────────────┐            ┌──────────────┐         ┌────────────────────┐
-│ DHT22 / BMP280 / PIR      │            │              │         │  mqtt_listener.py  │
+│ DHT22 / QMP6988 / PIR     │            │              │         │  mqtt_listener.py  │
 │ sensor loop publishes     │ ─────────▶ │  vivariumiq/ │ ──────▶ │  verifies the JWT, │
 │ JSON every interval       │  publish   │ <node_id>/…  │         │  stores readings,  │
 │                           │            │              │         │  diagnostics and   │
