@@ -24,8 +24,13 @@ USERNAME="$1"
 PASSWORD="$2"
 
 touch "$PASSWD_FILE"
-chown mosquitto:mosquitto "$PASSWD_FILE"
+chown root:root "$PASSWD_FILE"
+chmod 0700 "$PASSWD_FILE"
 mosquitto_passwd -b "$PASSWD_FILE" "$USERNAME" "$PASSWORD"
+# mosquitto_passwd can reset the mode; the broker refuses a world-readable or
+# non-root-owned password file, so re-apply
+chown root:root "$PASSWD_FILE"
+chmod 0700 "$PASSWD_FILE"
 systemctl restart mosquitto
 
 echo "provisioned broker user '${USERNAME}' and restarted mosquitto"
