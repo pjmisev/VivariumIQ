@@ -12,7 +12,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 import models
 from database import get_db
 
-SECRET_KEY = os.getenv("SECRET_KEY", "dev-secret-change-me")
+SECRET_KEY = os.getenv("SECRET_KEY")
+if not SECRET_KEY:
+    raise RuntimeError(
+        "SECRET_KEY is not set. Set a long random value in the environment "
+        "(or .env) before starting the API."
+    )
 ALGORITHM = "HS256"
 TOKEN_EXPIRE_MINUTES = 60 * 24
 

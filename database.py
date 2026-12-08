@@ -5,10 +5,12 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from sqlalchemy.orm import DeclarativeBase
 
 load_dotenv()
-SQLALCHEMY_DATABASE_URL = os.getenv(
-    "DATABASE_URL",
-    "mysql+asyncmy://root:password@localhost:3306/vivariumiq_db",
-)
+SQLALCHEMY_DATABASE_URL = os.getenv("DATABASE_URL")
+if not SQLALCHEMY_DATABASE_URL:
+    raise RuntimeError(
+        "DATABASE_URL is not set. Set it in the environment (or .env) before "
+        "starting the API."
+    )
 
 engine = create_async_engine(
     SQLALCHEMY_DATABASE_URL,

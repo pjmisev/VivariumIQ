@@ -261,11 +261,13 @@ All six tables should be present, then drop the temporary database.
 
 ### Option 1: Docker Compose (recommended)
 
-One command starts MariaDB, the API and Mosquitto. The schema in `database/schema.sql` is applied automatically the first time the database volume is created.
+One command starts MariaDB, the API and Mosquitto. The schema in `database/schema.sql` is applied automatically the first time the database volume is created. Create a `.env` file first (Compose reads it automatically) and set a signing key - the API refuses to start without one.
 
 ```bash
 git clone https://github.com/pjmisev/VivariumIQ.git
 cd VivariumIQ
+cp .env.example .env
+# edit .env and set SECRET_KEY to a long random string
 docker compose up -d --build
 ```
 
@@ -274,7 +276,7 @@ docker compose up -d --build
 - Health check: `http://localhost:8000/health`
 - MQTT broker: `localhost:1883` (for the enclosure nodes)
 
-The stack runs with local defaults, so no `.env` is required to try it. For anything beyond a local demo, create a `.env` file first (Compose reads it automatically) and set:
+At minimum set:
 
 ```bash
 SECRET_KEY=<long random string>
@@ -395,7 +397,7 @@ Create `.env` in the project root:
 | Variable | Description |
 |---|---|
 | `DATABASE_URL` | SQLAlchemy URL, for example `mysql+asyncmy://vivariumiq:vivariumiq@localhost:3306/vivariumiq_db`. |
-| `SECRET_KEY` | Long random string used to sign JWTs. Change this in production. |
+| `SECRET_KEY` | Required. Long random string used to sign JWTs; the API refuses to start without it. |
 | `MQTT_BROKER` | Broker hostname. Must be the real hostname when TLS is enabled. |
 | `MQTT_PORT` | Broker port, `1883` by default, `8883` for TLS. |
 | `MQTT_TLS` | Set to `true` to connect to the broker over TLS. |
@@ -406,7 +408,7 @@ Create `.env` in the project root:
 | `MARIADB_PASSWORD` | Docker Compose only: password for the `vivariumiq` database user. |
 | `MARIADB_ROOT_PASSWORD` | Docker Compose only: MariaDB root password. |
 
-> If `DATABASE_URL` is omitted, the API falls back to `mysql+asyncmy://root:password@localhost:3306/vivariumiq_db`. Do not rely on this default outside local development.
+> `DATABASE_URL` is required: the API refuses to start without it, so there is no silent fallback to a default database.
 
 ---
 

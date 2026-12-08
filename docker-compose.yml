@@ -33,7 +33,7 @@ services:
     environment:
       FORWARDED_ALLOW_IPS: "*"
       DATABASE_URL: mysql+asyncmy://vivariumiq:${MARIADB_PASSWORD:-vivariumiq}@db:3306/vivariumiq_db
-      SECRET_KEY: ${SECRET_KEY:-dev-secret-change-me}
+      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env}
       DEMO_MODE_KEY: ${DEMO_MODE_KEY:-}
       MQTT_BROKER: mqtt
       MQTT_PORT: 1883

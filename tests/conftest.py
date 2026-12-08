@@ -1,6 +1,7 @@
 import os
 
 os.environ["DATABASE_URL"] = "sqlite+aiosqlite://"
+os.environ.setdefault("SECRET_KEY", "test-secret-key")
 
 import httpx
 import pytest_asyncio
