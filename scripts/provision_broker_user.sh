@@ -24,13 +24,14 @@ USERNAME="$1"
 PASSWORD="$2"
 
 touch "$PASSWD_FILE"
-chown root:root "$PASSWD_FILE"
-chmod 0700 "$PASSWD_FILE"
+# mosquitto runs as the "mosquitto" user, so the file must stay group readable
+# by it while being root-owned and not world readable
+chown root:mosquitto "$PASSWD_FILE"
+chmod 0640 "$PASSWD_FILE"
 mosquitto_passwd -b "$PASSWD_FILE" "$USERNAME" "$PASSWORD"
-# mosquitto_passwd can reset the mode; the broker refuses a world-readable or
-# non-root-owned password file, so re-apply
-chown root:root "$PASSWD_FILE"
-chmod 0700 "$PASSWD_FILE"
+# mosquitto_passwd can reset the mode; re-apply
+chown root:mosquitto "$PASSWD_FILE"
+chmod 0640 "$PASSWD_FILE"
 systemctl restart mosquitto
 
 echo "provisioned broker user '${USERNAME}' and restarted mosquitto"
