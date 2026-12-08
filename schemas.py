@@ -126,7 +126,7 @@ class SpeciesPresetResponse(BaseModel):
     pressure_max: float
 
 
-# ---------- Weather Reading ----------
+# ---------- Reading ----------
 
 class ReadingBase(BaseModel):
     temperature: Decimal | None = None

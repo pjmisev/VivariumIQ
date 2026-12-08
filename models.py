@@ -57,8 +57,8 @@ class NodeTarget(Base):
         DateTime, nullable=False, server_default=text("CURRENT_TIMESTAMP"))
     node: Mapped["Node"] = relationship("Node", back_populates="targets")
 
-class WeatherReading(Base):
-    __tablename__ = "weather_reading"
+class Reading(Base):
+    __tablename__ = "reading"
     reading_id: Mapped[int] = mapped_column(
         BigInteger().with_variant(Integer, "sqlite"), primary_key=True, autoincrement=True)
     node_id: Mapped[int] = mapped_column(

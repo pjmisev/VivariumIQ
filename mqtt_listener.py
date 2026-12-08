@@ -1,4 +1,4 @@
-# Receives the messages the weather nodes publish on the Mosquitto broker and
+# Receives the messages the enclosure nodes publish on the Mosquitto broker and
 # stores them in the database.
 #
 # Topics the nodes can send on:
@@ -77,7 +77,7 @@ async def store_reading(node_id: int, data: dict) -> None:
         node = await _load_owned_node(db, node_id, data.get("token"), "reading")
         if node is None:
             return
-        reading = models.WeatherReading(
+        reading = models.Reading(
             node_id=node_id,
             temperature=data.get("temperature"),
             humidity=data.get("humidity"),

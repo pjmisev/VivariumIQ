@@ -22,7 +22,7 @@ CREATE TABLE IF NOT EXISTS node (
     FOREIGN KEY (user_id) REFERENCES `user`(user_id) ON DELETE CASCADE
 );
 
-CREATE TABLE IF NOT EXISTS weather_reading (
+CREATE TABLE IF NOT EXISTS reading (
     reading_id BIGINT AUTO_INCREMENT PRIMARY KEY,
     node_id INT NOT NULL,
     temperature DECIMAL(5,2),

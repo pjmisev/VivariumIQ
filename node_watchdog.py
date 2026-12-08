@@ -7,7 +7,7 @@
 # never up.
 #
 # This is the single source of truth for enclosure status: readings arriving
-# over the broker (or the REST ingest endpoints) all land in weather_reading, so
+# over the broker (or the REST ingest endpoints) all land in reading, so
 # the watchdog reconciles status the same way regardless of how the data came
 # in. Reading handlers still set last_seen, but they no longer need to decide
 # whether a node is online.
@@ -37,9 +37,9 @@ _task: asyncio.Task | None = None
 async def _latest_reading_by_node(db) -> dict[int, datetime]:
     result = await db.execute(
         select(
-            models.WeatherReading.node_id,
-            func.max(models.WeatherReading.recorded_at),
-        ).group_by(models.WeatherReading.node_id)
+            models.Reading.node_id,
+            func.max(models.Reading.recorded_at),
+        ).group_by(models.Reading.node_id)
     )
     return {node_id: last_reading for node_id, last_reading in result.all()}
 

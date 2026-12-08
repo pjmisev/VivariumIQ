@@ -4,7 +4,7 @@
 
 VivariumIQ is a full-stack IoT remote monitoring and behavioural tracking system for exotic pet enclosures. A Raspberry Pi 400 with a small sensor array continuously measures the enclosure microclimate, atmospheric pressure and animal activity; the telemetry streams over an MQTT publish/subscribe broker to a cloud-hosted FastAPI backend, which validates and stores it, builds hourly and daily summaries, and serves a web dashboard and REST API.
 
-VivariumIQ watches the environment inside a vivarium, not the weather outside it. The same sensors that a weather station would use (temperature, humidity and pressure) are read here to keep an animal's habitat inside safe ranges, and a PIR sensor turns movement into activity and intrusion events. Everything is scoped to an enclosure that belongs to a user account.
+VivariumIQ watches the environment inside a vivarium. Temperature, humidity, pressure and motion sensors keep an animal's habitat inside safe ranges and turn movement into activity and intrusion events. Everything is scoped to an enclosure that belongs to a user account.
 
 This repository contains the backend API, the MQTT ingestion service and the web dashboard. The Raspberry Pi node that reads the hardware and publishes the telemetry lives in the companion [`VivariumIQ-Node`](https://github.com/pjmisev/VivariumIQ-Node) repository.
 
@@ -91,7 +91,7 @@ Raspberry Pi 400 (enclosure node)          Mosquitto broker          VivariumIQ 
 5. **Summarise** - a scheduled job aggregates raw readings into hourly summaries, and the API rolls those up into daily figures on request.
 6. **Serve** - the REST API and web dashboard expose live status, historical trends, diagnostics and alerts.
 
-> Several database and MQTT identifiers still use the original `weather_*` and `vivariumiq` names for compatibility with enclosures already deployed. The product is VivariumIQ and the system monitors enclosures.
+> The MQTT topic prefix is `vivariumiq` for compatibility with enclosures already deployed; the product is VivariumIQ and the system monitors enclosures.
 
 ---
 
@@ -201,7 +201,7 @@ The backend uses a relational schema with six tables:
 |---|---|
 | `user` | Account details, bcrypt password hash, role and creation timestamp. |
 | `node` | Registered enclosures, ownership, coordinates, location name, status and `last_seen`. |
-| `weather_reading` | Raw time-series samples (temperature, humidity, pressure, motion detection) linked to an enclosure. |
+| `reading` | Raw time-series samples (temperature, humidity, pressure, motion detection) linked to an enclosure. |
 | `hourly_summary` | Per-enclosure hourly averages, motion count, temperature min/max and reading count, unique per enclosure and hour. |
 | `node_diagnostic` | Hardware health: uptime and flags for the DHT22, pressure and PIR sensors. |
 | `alert` | User-defined thresholds (`>`, `<`, `>=`, `<=`, `==`) on a measurement for an enclosure. |
@@ -209,10 +209,11 @@ The backend uses a relational schema with six tables:
 The full DDL is in `database/schema.sql`. Tables are also created automatically by SQLAlchemy on startup (`Base.metadata.create_all`). Because `create_all` does not alter existing tables, databases created before the PIR switch need a manual migration:
 
 ```sql
--- older databases created before the summary table was renamed
+-- databases created before the tables were renamed and the PIR switch
+RENAME TABLE weather_reading TO reading;
 RENAME TABLE hourly_weather_summary TO hourly_summary;
 
-ALTER TABLE weather_reading
+ALTER TABLE reading
     DROP COLUMN light_level,
     ADD COLUMN motion_detected BOOLEAN;
 
@@ -530,7 +531,7 @@ The Raspberry Pi enclosures do not post telemetry through the REST API. They pub
 
 | Topic | Payload | Stored as |
 |---|---|---|
-| `vivariumiq/<node_id>/reading` | `temperature`, `humidity`, `pressure`, `motion_detected`, `token` | Row in `weather_reading` |
+| `vivariumiq/<node_id>/reading` | `temperature`, `humidity`, `pressure`, `motion_detected`, `token` | Row in `reading` |
 | `vivariumiq/<node_id>/diagnostic` | `uptime`, sensor status flags, `token` | Row in `node_diagnostic` |
 | `vivariumiq/<node_id>/heartbeat` | `token` | Updates enclosure `status` and `last_seen` |
 

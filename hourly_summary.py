@@ -3,7 +3,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from database import SessionLocal
-from models import WeatherReading, HourlySummary
+from models import Reading, HourlySummary
 
 # how often the in-app scheduler runs the aggregation
 SUMMARY_INTERVAL_SECONDS = int(os.getenv("SUMMARY_INTERVAL_SECONDS", "3600"))
@@ -15,20 +15,20 @@ async def calculate_hourly_summary():
     async with SessionLocal() as db:
         result = await db.execute(
             select(
-                WeatherReading.node_id,
-                func.avg(WeatherReading.temperature),
-                func.avg(WeatherReading.humidity),
-                func.avg(WeatherReading.pressure),
-                func.coalesce(func.sum(WeatherReading.motion_detected), 0),
-                func.min(WeatherReading.temperature),
-                func.max(WeatherReading.temperature),
-                func.count(WeatherReading.reading_id),
+                Reading.node_id,
+                func.avg(Reading.temperature),
+                func.avg(Reading.humidity),
+                func.avg(Reading.pressure),
+                func.coalesce(func.sum(Reading.motion_detected), 0),
+                func.min(Reading.temperature),
+                func.max(Reading.temperature),
+                func.count(Reading.reading_id),
             )
             .where(
-                WeatherReading.recorded_at >= previous_hour,
-                WeatherReading.recorded_at < now,
+                Reading.recorded_at >= previous_hour,
+                Reading.recorded_at < now,
             )
-            .group_by(WeatherReading.node_id)
+            .group_by(Reading.node_id)
         )
         results = result.all()
 

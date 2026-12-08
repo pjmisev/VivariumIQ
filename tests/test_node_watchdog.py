@@ -35,7 +35,7 @@ async def _seed_node(db, *, recorded_at=None, status="inactive"):
 
     if recorded_at is not None:
         db.add(
-            models.WeatherReading(
+            models.Reading(
                 node_id=node.node_id, temperature=21.5, recorded_at=recorded_at
             )
         )

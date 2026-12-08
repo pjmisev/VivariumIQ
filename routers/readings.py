@@ -19,15 +19,15 @@ async def get_readings(
     limit: int | None = Query(default=None, ge=1, le=5000),
 ):
     query = (
-        select(models.WeatherReading)
-        .join(models.Node, models.WeatherReading.node_id == models.Node.node_id)
+        select(models.Reading)
+        .join(models.Node, models.Reading.node_id == models.Node.node_id)
         .where(models.Node.user_id == current_user.user_id)
     )
     if node_id is not None:
-        query = query.where(models.WeatherReading.node_id == node_id)
+        query = query.where(models.Reading.node_id == node_id)
     query = query.order_by(
-        models.WeatherReading.recorded_at.desc(),
-        models.WeatherReading.reading_id.desc(),
+        models.Reading.recorded_at.desc(),
+        models.Reading.reading_id.desc(),
     )
     if limit is not None:
         query = query.limit(limit)
@@ -38,11 +38,11 @@ async def get_readings(
 @router.get("/api/reading/{reading_id}", response_model=ReadingResponse)
 async def get_reading(reading_id: int, current_user: CurrentUserDep, db: SessionDep):
     result = await db.execute(
-        select(models.WeatherReading).where(models.WeatherReading.reading_id == reading_id)
+        select(models.Reading).where(models.Reading.reading_id == reading_id)
     )
     reading = result.scalars().first()
     if not reading:
-        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Weather reading not found")
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Reading not found")
     node = await db.get(models.Node, reading.node_id)
     if not node or node.user_id != current_user.user_id:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to view this reading")
@@ -59,7 +59,7 @@ async def ingest_node_reading(node_id: int, reading: NodeReadingCreate, current_
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Not allowed to report readings for this node")
     node.last_seen = datetime.now(timezone.utc)
     node.status = "active"
-    new_reading = models.WeatherReading(
+    new_reading = models.Reading(
         node_id=node_id,
         temperature=reading.temperature,
         humidity=reading.humidity,

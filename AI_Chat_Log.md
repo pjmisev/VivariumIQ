@@ -22,7 +22,7 @@ accepted, changed or rejected.
 
 | Date | Area | Prompt (summary) | Outcome |
 |---|---|---|---|
-| 2026-12-03 | Docs | Reframe the README for enclosure monitoring rather than a weather system | Accepted after edits; hardware and security sections rewritten by hand |
+| 2026-12-03 | Docs | Reframe the README around enclosure monitoring | Accepted after edits; hardware and security sections rewritten by hand |
 | 2026-12-04 | MQTT security | How to require broker authentication and restrict topics with Mosquitto ACLs | Accepted; adapted to the node-id ACL pattern and wired through both repos |
 | 2026-12-05 | Backend | Add a watchdog that marks stale enclosures offline | Accepted; reviewed the freshness logic and added tests |
 | 2026-12-07 | API security | Identify unauthenticated endpoints and scope reads to the owner | Accepted; implemented per-route ownership checks and updated tests |
