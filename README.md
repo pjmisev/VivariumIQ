@@ -1,3 +1,5 @@
+<img src="static/icons/VivariumI_Banner.png" alt="VivariumIQ" width="100%">
+
 # VivariumIQ
 
 VivariumIQ is a full-stack IoT remote monitoring and behavioural tracking system for exotic pet enclosures. A Raspberry Pi 400 with a small sensor array continuously measures the enclosure microclimate, atmospheric pressure and animal activity; the telemetry streams over an MQTT publish/subscribe broker to a cloud-hosted FastAPI backend, which validates and stores it, builds hourly and daily summaries, and serves a web dashboard and REST API.
