@@ -206,24 +206,7 @@ The backend uses a relational schema with six tables:
 | `node_diagnostic` | Hardware health: uptime and flags for the DHT22, pressure and PIR sensors. |
 | `alert` | User-defined thresholds (`>`, `<`, `>=`, `<=`, `==`) on a measurement for an enclosure. |
 
-The full DDL is in `database/schema.sql`. Tables are also created automatically by SQLAlchemy on startup (`Base.metadata.create_all`). Because `create_all` does not alter existing tables, databases created before the PIR switch need a manual migration:
-
-```sql
--- databases created before the tables were renamed and the PIR switch
-RENAME TABLE weather_reading TO reading;
-RENAME TABLE hourly_weather_summary TO hourly_summary;
-
-ALTER TABLE reading
-    DROP COLUMN light_level,
-    ADD COLUMN motion_detected BOOLEAN;
-
-ALTER TABLE hourly_summary
-    DROP COLUMN avg_light_level,
-    ADD COLUMN motion_count INT NOT NULL DEFAULT 0;
-
-ALTER TABLE node_diagnostic
-    CHANGE COLUMN light_sensor_status pir_status BOOLEAN;
-```
+The full DDL is in `database/schema.sql`. Tables are also created automatically by SQLAlchemy on startup (`Base.metadata.create_all`), so a fresh database needs nothing beyond loading the schema.
 
 ---
 
