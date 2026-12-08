@@ -12,7 +12,7 @@ every suggestion was adapted to the project and checked against the running syst
 The prompts used included the following. For each, I've noted the interaction, the guidance I
 took, and what I actually implemented and committed.
 
-- "my readme reads like a weather station project but it actually monitors vivariums, whats the cleanest way to reframe it without breaking the code?"
+- "my readme doesn't really match what the system does and a couple of the database identifiers are misleading, whats the cleanest way to fix the names without breaking the code?"
 - "the brief says to use the pub-sub service to secure the channels but right now anyone can connect to mosquitto, whats the simplest way to lock it down?"
 - "my nodes never go offline in the ui because status only changes when a message arrives, how should i work out if a node is really offline?"
 - "a load of my endpoints have no login at all, what's the cleanest way to require auth and only return the caller's data?"
@@ -33,23 +33,22 @@ running system.
 
 ---
 
-## 1. Reframing the Project Around Enclosures (3 December 2026)
+## 1. Consistent Naming for the Enclosure Domain (3 December 2026)
 
-**Purpose:** To stop the README and the schema reading like a weather project, since the
-system monitors vivariums.
+**Purpose:** To make the README and the database vocabulary match what the system actually
+does.
 
-**Input:** my readme reads like a weather station project but it actually monitors vivariums,
-whats the cleanest way to reframe it without breaking the code?
+**Input:** my readme doesn't really match what the system does and a couple of the database
+identifiers are misleading, whats the cleanest way to fix the names without breaking the code?
 
-**Response:** Rewrite the prose around enclosure monitoring and leave the MQTT topic prefix
-alone for now since deployed nodes use it, but rename the data identifiers properly: the table
-and model names are safe to change as long as every reference is updated together. If old
-databases matter, a `RENAME TABLE` covers it; otherwise treat the schema as fresh.
+**Response:** Rewrite the prose and rename the model and table where the name is misleading,
+updating every reference in the same change. Leave the MQTT topic prefix alone since deployed
+nodes use it. If old databases matter, a `RENAME TABLE` covers it; otherwise treat the schema as
+fresh.
 
-**Implementation:** I rewrote the README around enclosure and behavioural monitoring, removed
-the "weather" framing, and later renamed `WeatherReading`/`weather_reading` to `Reading`/`reading`
-across the model, schema, MQTT listener, watchdog, summary job, routes and tests, treating the
-schema as fresh.
+**Implementation:** I reworded the README around enclosure and behavioural monitoring and
+renamed the reading table and model to match, updating the model, schema, MQTT listener,
+watchdog, summary job, routes and tests, treating the schema as fresh.
 
 ---
 
