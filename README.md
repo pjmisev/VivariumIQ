@@ -42,6 +42,8 @@ This repository contains the backend API, the MQTT ingestion service and the web
 - **QMP6988** barometer for atmospheric pressure and slow trend analysis.
 - **PIR** motion sensor for animal movement and enclosure-intrusion events.
 
+<img src="docs/VivariumIQ_Fritzing.png" alt="VivariumIQ hardware wiring diagram (Fritzing)" width="100%">
+
 **Communication protocols:** MQTTS between the Pi and the broker, HTTPS for the web dashboard and REST API, and MQTT publish/subscribe for telemetry ingestion.
 
 **Backend and frontend:** FastAPI, Jinja2 templates, Tailwind CSS 4 and daisyUI 5 with a custom VivariumIQ light/dark theme.
