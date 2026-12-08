@@ -1,8 +1,12 @@
 import asyncio
+import os
 from datetime import datetime, timedelta, timezone
 from sqlalchemy import func, select
 from database import SessionLocal
 from models import WeatherReading, HourlySummary
+
+# how often the in-app scheduler runs the aggregation
+SUMMARY_INTERVAL_SECONDS = int(os.getenv("SUMMARY_INTERVAL_SECONDS", "3600"))
 
 async def calculate_hourly_summary():
     now = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
@@ -52,6 +56,38 @@ async def calculate_hourly_summary():
             existing.reading_count = row[7]
         await db.commit()
     print(f"Processed {len(results)} hourly summaries.")
+
+
+_task: asyncio.Task | None = None
+
+
+async def _run() -> None:
+    # run in the app so the summaries do not depend on an external crontab
+    print(f"hourly summary scheduler started: every {SUMMARY_INTERVAL_SECONDS}s")
+    while True:
+        await asyncio.sleep(SUMMARY_INTERVAL_SECONDS)
+        try:
+            await calculate_hourly_summary()
+        except Exception as error:
+            # never let one bad pass kill the loop
+            print(f"hourly summary job error: {error}")
+
+
+def start_summary_scheduler() -> None:
+    global _task
+    _task = asyncio.create_task(_run())
+
+
+async def stop_summary_scheduler() -> None:
+    global _task
+    if _task is not None:
+        task, _task = _task, None
+        task.cancel()
+        try:
+            await task
+        except asyncio.CancelledError:
+            pass
+
 
 if __name__ == "__main__":
     asyncio.run(calculate_hourly_summary())

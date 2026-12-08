@@ -405,6 +405,7 @@ Create `.env` in the project root:
 | `MQTT_USERNAME`, `MQTT_PASSWORD` | Broker credentials for the listener. Set these once the broker requires authentication. |
 | `NODE_OFFLINE_TIMEOUT_SECONDS` | How long an enclosure may go without a reading before the watchdog marks it `offline` (default `300`). |
 | `NODE_OFFLINE_CHECK_INTERVAL_SECONDS` | How often the watchdog reconciles enclosure status (default `30`). |
+| `SUMMARY_INTERVAL_SECONDS` | How often the in-app scheduler aggregates the hourly summary (default `3600`). |
 | `MARIADB_PASSWORD` | Docker Compose only: password for the `vivariumiq` database user. |
 | `MARIADB_ROOT_PASSWORD` | Docker Compose only: MariaDB root password. |
 
@@ -674,14 +675,10 @@ curl http://<api-host>:8000/api/readings
 
 `hourly_summary.py` aggregates the previous hour of raw readings per enclosure into `hourly_summary`: average temperature, humidity and pressure, total motion detections, plus minimum and maximum temperature and the reading count. Re-running the job for the same hour updates the existing row, so it is safe to repeat.
 
+The API runs this job itself: a scheduler started alongside the app aggregates every `SUMMARY_INTERVAL_SECONDS` (default 3600), so summaries no longer depend on an external crontab. The job can still be run by hand:
+
 ```bash
 uv run python hourly_summary.py
-```
-
-On the server, schedule it with cron so it runs shortly after each hour:
-
-```cron
-5 * * * * cd /home/ubuntu/VivariumIQ && /home/ubuntu/.local/bin/uv run python hourly_summary.py
 ```
 
 The API exposes the results:

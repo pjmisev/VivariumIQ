@@ -10,6 +10,7 @@ from database import Base, engine
 from auth import is_demo_token, DEMO_COOKIE_NAME
 from mqtt_listener import start_mqtt_listener, stop_mqtt_listener
 from node_watchdog import start_node_watchdog, stop_node_watchdog
+from hourly_summary import start_summary_scheduler, stop_summary_scheduler
 from routers import (
     alerts,
     diagnostics,
@@ -30,9 +31,11 @@ async def lifespan(app: FastAPI):
         await connection.run_sync(Base.metadata.create_all)
     start_mqtt_listener()
     start_node_watchdog()
+    start_summary_scheduler()
     yield
     stop_mqtt_listener()
     await stop_node_watchdog()
+    await stop_summary_scheduler()
 
 
 app = FastAPI(lifespan=lifespan)
