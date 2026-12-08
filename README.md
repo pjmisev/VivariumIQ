@@ -119,7 +119,7 @@ Set `DEMO_MODE_KEY` to a private value to let the host show the dashboard withou
 
 - **Authentication and authorisation:** users register with an email and password, and receive a 24-hour JWT (HS256) on login. Passwords are hashed with bcrypt. Protected routes resolve the current user through the `get_current_user` dependency, and ownership is enforced either by comparing the user id inside the token with the record owner or through the `require_self` dependency.
 - **Data in transit:** the Raspberry Pi publishes to Mosquitto over TLS on port 8883 using a Let's Encrypt certificate, and web traffic is served over HTTPS with a custom domain. The broker verifies the certificate hostname against the system CA store on both the node and the backend.
-- **Data at rest:** database credentials, the JWT signing key, broker credentials and node tokens are read exclusively from environment variables. No secrets are committed to the repository; `.env` is gitignored and history is clean.
+- **Data at rest:** database credentials, the JWT signing key, broker credentials and node tokens are read exclusively from environment variables, and the MariaDB data directory and nightly backups live on an encrypted volume on the server. `.env` and the broker password/ACL files are owner-only, and no secrets are committed to the repository (`.env` is gitignored and history is clean).
 - **Input validation:** incoming payloads and user input are validated with Pydantic models before they reach the database. Invalid requests return `422`; API errors return JSON, while page routes render an HTML error page.
 - **Database isolation:** direct database access is limited to the backend modules through the SQLAlchemy ORM.
 - **Server hardening:** the production server runs with non-default settings, the broker certificate is verified against the system CA store, and the API binds to loopback behind a TLS-terminating reverse proxy.
@@ -176,6 +176,9 @@ See [Project Status and Known Issues](#project-status-and-known-issues) for the 
 ├── docker-compose.yml      # Local development: database, API and broker services
 ├── docker-compose.prod.yml # Production: API only, self-hosted database and broker
 ├── Dockerfile              # API image
+├── deploy/                 # server deploy: nginx reverse proxy and the certbot renewal hook
+├── scripts/                # server ops: broker user provisioning
+├── AI_Chat_Log.md          # AI usage log for the assessment
 ├── database/
 │   ├── schema.sql          # Database schema
 │   └── backup_vivariumiq.sh    # Daily backup script
@@ -306,7 +309,7 @@ The `db` and `mqtt` services in `docker-compose.yml` are for local development o
 * Docker Engine and the Docker Compose plugin installed.
 * The self-hosted database running with `database/schema.sql` applied. With host networking the API connects over its loopback, so the default `bind-address = 127.0.0.1` is fine and the database user must be reachable as `'<user>'@'localhost'`.
 * The self-hosted Mosquitto broker running (plain `1883`, or the TLS `8883` listener - see [MQTT over TLS](#mqtt-over-tls)).
-* A reverse proxy (nginx/Caddy) in front, terminating TLS on `443` and forwarding to `127.0.0.1:8000` for the dashboard. The API binds to `127.0.0.1` only, so the proxy is what exposes it publicly.
+* A reverse proxy (nginx) in front, terminating TLS on `443` and forwarding to `127.0.0.1:8000` for the dashboard. A ready config is in `deploy/nginx/vivariumiq.conf`; the API binds to `127.0.0.1` only, so the proxy is what exposes it publicly.
 
 **1. Get the code:**
 
@@ -604,7 +607,7 @@ sudo systemctl restart mosquitto
 sudo ss -tlnp | grep 8883   # should show mosquitto listening on 0.0.0.0:8883
 ```
 
-The certificate is renewed roughly every 90 days, so a deploy hook must re-copy the files and restart Mosquitto after each renewal. See the comments at the top of `mosquitto-tls.conf`.
+The certificate is renewed roughly every 90 days. Install the deploy hook in `deploy/letsencrypt/renewal-hook-vivariumiq.sh` as `/etc/letsencrypt/renewal-hooks/deploy/vivariumiq-mosquitto.sh` so certbot re-copies the files and restarts Mosquitto after each renewal; otherwise the broker serves the stale certificate and the nodes stop connecting.
 
 Open port **8883** in the AWS security group, as was done for 80, 443 and 1883.
 
@@ -621,7 +624,7 @@ TLS protects the bytes on the wire but still lets anyone who can reach the broke
 
 This is enforced at the broker by `allow_anonymous false`, a `password_file` and an `acl_file` (see `mosquitto-tls.conf` and the checked-in `mosquitto/acl` example). The JWT inside each payload is still checked by the backend, so the broker ACL and the application token together give defence in depth.
 
-Provision broker users on the server once:
+Provision broker users on the server once (or use `scripts/provision_broker_user.sh`, which does the same and restarts the broker):
 
 ```bash
 sudo mosquitto_passwd -c /etc/mosquitto/passwd vivariumiq-api   # API listener user
