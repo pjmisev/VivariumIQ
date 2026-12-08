@@ -193,7 +193,7 @@
       <div class="card-body">
         <span class="icon-tile">{{ icons.icon("mail", "h-6 w-6") }}</span>
         <h3 class="mt-4 font-display text-lg font-bold">Simple, secure access</h3>
-        <p class="mt-2 text-sm leading-6 text-base-content/60">JWT sessions, bcrypt password hashing and node ownership checks behind every write.</p>
+        <p class="mt-2 text-sm leading-6 text-base-content/60">JWT sessions, Argon2id password hashing and node ownership checks behind every write.</p>
       </div>
     </article>
   </div>
@@ -251,7 +251,7 @@
           <p class="mt-4 max-w-lg text-sm leading-7 text-white/65">Every write is tied to the account that owns the node. Tokens expire, passwords are hashed and MQTT payloads are checked against the owner before they reach the database.</p>
           <div class="mt-7 flex flex-wrap gap-3 text-xs text-white/70">
             <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">HS256 JWT</span>
-            <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">bcrypt hashing</span>
+            <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">Argon2id hashing</span>
             <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">owner-scoped writes</span>
             <span class="rounded-full border border-white/15 bg-white/5 px-3 py-1.5">TLS-ready MQTT</span>
           </div>

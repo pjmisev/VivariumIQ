@@ -2,7 +2,7 @@ import os
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-import bcrypt
+from argon2 import PasswordHasher
 import jwt
 from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
@@ -26,15 +26,18 @@ DEMO_TOKEN_EXPIRE_HOURS = 8
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
+# Argon2id (argon2-cffi defaults to Type.ID, the hybrid argon2id variant)
+_password_hasher = PasswordHasher()
+
 
 def hash_password(password: str) -> str:
-    return bcrypt.hashpw(password.encode("utf-8"), bcrypt.gensalt()).decode("utf-8")
+    return _password_hasher.hash(password)
 
 
 def verify_password(password: str, password_hash: str) -> bool:
     try:
-        return bcrypt.checkpw(password.encode("utf-8"), password_hash.encode("utf-8"))
-    except ValueError:
+        return _password_hasher.verify(password_hash, password)
+    except Exception:
         return False
 
 

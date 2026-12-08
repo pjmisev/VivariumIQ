@@ -121,7 +121,7 @@ Set `DEMO_MODE_KEY` to a private value to let the host show the dashboard withou
 
 ## Security Implementation
 
-- **Authentication and authorisation:** users register with an email and password, and receive a 24-hour JWT (HS256) on login. Passwords are hashed with bcrypt. Protected routes resolve the current user through the `get_current_user` dependency, and ownership is enforced either by comparing the user id inside the token with the record owner or through the `require_self` dependency.
+- **Authentication and authorisation:** users register with an email and password, and receive a 24-hour JWT (HS256) on login. Passwords are hashed with Argon2id. Protected routes resolve the current user through the `get_current_user` dependency, and ownership is enforced either by comparing the user id inside the token with the record owner or through the `require_self` dependency.
 - **Data in transit:** the Raspberry Pi publishes to Mosquitto over TLS on port 8883 using a Let's Encrypt certificate, and web traffic is served over HTTPS with a custom domain. The broker verifies the certificate hostname against the system CA store on both the node and the backend.
 - **Data at rest:** database credentials, the JWT signing key, broker credentials and node tokens are read exclusively from environment variables, and the MariaDB data directory and nightly backups live on an encrypted volume on the server. `.env` and the broker password/ACL files are owner-only, and no secrets are committed to the repository (`.env` is gitignored and history is clean).
 - **Input validation:** incoming payloads and user input are validated with Pydantic models before they reach the database. Invalid requests return `422`; API errors return JSON, while page routes render an HTML error page.
@@ -144,7 +144,7 @@ See [Project Status and Known Issues](#project-status-and-known-issues) for the 
 | Telemetry | MQTT / MQTTS, Eclipse Mosquitto, paho-mqtt |
 | Templating | Jinja2 |
 | Styling | Tailwind CSS 4, daisyUI 5, custom CSS, Inter and Plus Jakarta Sans |
-| Auth | bcrypt, PyJWT |
+| Auth | Argon2id, PyJWT |
 | Packaging | uv |
 | Containerisation | Docker, Docker Compose |
 | Testing | pytest, FastAPI TestClient |
@@ -199,7 +199,7 @@ The backend uses a relational schema with six tables:
 
 | Table | Purpose |
 |---|---|
-| `user` | Account details, bcrypt password hash, role and creation timestamp. |
+| `user` | Account details, Argon2id password hash, role and creation timestamp. |
 | `node` | Registered enclosures, ownership, coordinates, location name, status and `last_seen`. |
 | `reading` | Raw time-series samples (temperature, humidity, pressure, motion detection) linked to an enclosure. |
 | `hourly_summary` | Per-enclosure hourly averages, motion count, temperature min/max and reading count, unique per enclosure and hour. |
@@ -421,7 +421,7 @@ The API uses token-based authentication. A user registers with an email and pass
 
 ### 1. Register
 
-Passwords are hashed with bcrypt before storage, so the plain-text password never reaches the database.
+Passwords are hashed with Argon2id before storage, so the plain-text password never reaches the database.
 
 ```bash
 curl -X POST http://localhost:8000/api/user \
@@ -459,8 +459,8 @@ You can also use Swagger UI: log in, copy `access_token`, click **Authorize** an
 
 ### How it works
 
-- **Registration (`POST /api/user`)** rejects duplicate usernames and emails, hashes the password with bcrypt and stores the account with the default `user` role.
-- **Login (`POST /api/auth/login`)** looks the user up by email and checks the bcrypt hash. Wrong credentials always return `401 Invalid email or password`, whether the email exists or not.
+- **Registration (`POST /api/user`)** rejects duplicate usernames and emails, hashes the password with Argon2id and stores the account with the default `user` role.
+- **Login (`POST /api/auth/login`)** looks the user up by email and checks the Argon2id hash. Wrong credentials always return `401 Invalid email or password`, whether the email exists or not.
 - **Token** is a JWT signed with `SECRET_KEY` using HS256. It contains the user id in `sub` and an expiry in `exp`, 24 hours in the future. Missing, invalid or expired tokens return `401 Invalid or expired token`.
 - **Protection** uses the `get_current_user` dependency from `auth.py`:
 
